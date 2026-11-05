@@ -496,20 +496,20 @@ private fun InfoTile(title: String, value: String, detail: String) {
 private fun BottomNavigation(selectedTab: String, onSelect: (String) -> Unit) {
     val tabs = listOf("Today" to "⌂", "Trends" to "◷", "Focus" to "◎", "You" to "◌")
     Row(
-        Modifier.fillMaxWidth().background(Color.White).padding(horizontal = 12.dp, vertical = 9.dp),
+        Modifier.fillMaxWidth().background(Color(0xFF061712)).border(1.dp, Color(0xFF1D3A2E)).padding(horizontal = 12.dp, vertical = 9.dp),
         horizontalArrangement = Arrangement.SpaceAround,
         verticalAlignment = Alignment.CenterVertically
     ) {
         tabs.forEach { (label, symbol) ->
             val selected = selectedTab == label
             Column(
-                Modifier.weight(1f).clip(RoundedCornerShape(16.dp)).background(if (selected) Color(0xFFE5F2E9) else Color.Transparent)
+                Modifier.weight(1f).clip(RoundedCornerShape(16.dp)).background(if (selected) Color(0xFF1C4032) else Color.Transparent)
                     .clickable { onSelect(label) }.padding(vertical = 7.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(2.dp)
             ) {
-                Text(symbol, color = if (selected) Leaf else Muted, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                Text(label, color = if (selected) Leaf else Muted, fontSize = 9.sp, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium)
+                Text(symbol, color = if (selected) Mint else Color(0xFF78998A), fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                Text(label, color = if (selected) Mint else Color(0xFF78998A), fontSize = 9.sp, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium)
             }
         }
     }
