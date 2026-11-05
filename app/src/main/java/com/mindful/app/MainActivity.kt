@@ -33,6 +33,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -216,7 +217,7 @@ private fun DashboardScreen(
                 Spacer(Modifier.height(6.dp))
                 Text(
                     "Start by understanding where your scrolling time goes. App limits and focus sessions are coming next.",
-                    color = Muted, fontSize = 13.sp, lineHeight = 19.sp
+                    color = Muted, fontSize = 13.sp, style = TextStyle(lineHeight = 19.sp)
                 )
                 Spacer(Modifier.height(14.dp))
                 if (!hasUsageAccess) {
