@@ -39,6 +39,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -51,14 +52,13 @@ import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 
-private val Ink = Color(0xFF12251F)
-private val InkSoft = Color(0xFF1B342B)
+private val Ink = Color(0xFF10251E)
+private val Forest = Color(0xFF17392D)
 private val Leaf = Color(0xFF28785D)
 private val Mint = Color(0xFF9BE0BC)
-private val Pale = Color(0xFFE2F2E9)
-private val CanvasColor = Color(0xFFF4F7F3)
-private val Muted = Color(0xFF7B8981)
-private val Line = Color(0xFFE4EAE5)
+private val CanvasColor = Color(0xFFF5F7F3)
+private val Muted = Color(0xFF84918A)
+private val Line = Color(0xFFE7ECE7)
 private val SocialPackages = setOf(
     "com.facebook.katana", "com.instagram.android", "com.zhiliaoapp.musically",
     "com.google.android.youtube", "com.twitter.android", "com.snapchat.android",
@@ -114,11 +114,7 @@ class MainActivity : ComponentActivity() {
     private fun checkUsageAccess(): Boolean {
         val appOps = getSystemService(Context.APP_OPS_SERVICE) as AppOpsManager
         @Suppress("DEPRECATION")
-        return appOps.checkOpNoThrow(
-            AppOpsManager.OPSTR_GET_USAGE_STATS,
-            Process.myUid(),
-            packageName
-        ) == AppOpsManager.MODE_ALLOWED
+        return appOps.checkOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(), packageName) == AppOpsManager.MODE_ALLOWED
     }
 }
 
@@ -131,17 +127,17 @@ private fun MindfulApp(
     onRefresh: () -> Unit,
     onGoalChange: (Int) -> Unit
 ) {
-    var selectedTab by remember { mutableStateOf("Home") }
+    var selectedTab by remember { mutableStateOf("Today") }
     Column(Modifier.fillMaxSize().background(CanvasColor)) {
         Box(Modifier.weight(1f)) {
             when (selectedTab) {
-                "Home" -> HomeScreen(hasUsageAccess, trackedMinutes, goalMinutes, onEnableAccess, onRefresh, onGoalChange)
-                "Insights" -> InsightsScreen(hasUsageAccess, trackedMinutes, goalMinutes, onEnableAccess)
+                "Today" -> HomeScreen(hasUsageAccess, trackedMinutes, goalMinutes, onEnableAccess, onRefresh, onGoalChange)
+                "Trends" -> InsightsScreen(hasUsageAccess, trackedMinutes, goalMinutes, onEnableAccess)
                 "Focus" -> FocusScreen(goalMinutes, onGoalChange)
                 else -> ProfileScreen(hasUsageAccess, onEnableAccess, onRefresh)
             }
         }
-        BottomNavigation(selectedTab = selectedTab, onSelect = { selectedTab = it })
+        BottomNavigation(selectedTab) { selectedTab = it }
     }
 }
 
@@ -155,94 +151,110 @@ private fun HomeScreen(
     onGoalChange: (Int) -> Unit
 ) {
     val progress = (trackedMinutes.toFloat() / goalMinutes.coerceAtLeast(1)).coerceIn(0f, 1f)
-    val date = SimpleDateFormat("EEEE, d MMMM", Locale.getDefault()).format(Date())
+    val date = SimpleDateFormat("EEEE, d MMM", Locale.getDefault()).format(Date())
+    val remaining = (goalMinutes - trackedMinutes).coerceAtLeast(0)
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 22.dp, vertical = 20.dp),
-        verticalArrangement = Arrangement.spacedBy(21.dp)
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 22.dp, vertical = 18.dp),
+        verticalArrangement = Arrangement.spacedBy(22.dp)
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("MINDFUL", color = Leaf, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 3.sp)
-                Text("Make room for life.", color = Ink, fontSize = 28.sp, fontWeight = FontWeight.Bold)
+            Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                Text("MINDFUL  /  YOUR SPACE", color = Leaf, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.8.sp)
+                Text("Make room for life.", color = Ink, fontSize = 29.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.7).sp)
                 Text(date, color = Muted, fontSize = 13.sp)
             }
-            Box(Modifier.size(46.dp).clip(CircleShape).background(Pale), contentAlignment = Alignment.Center) {
-                Text("✳", color = Leaf, fontSize = 25.sp)
+            Box(Modifier.size(48.dp).clip(CircleShape).background(Color(0xFFE2F1E8)), contentAlignment = Alignment.Center) {
+                Text("M", color = Leaf, fontSize = 21.sp, fontWeight = FontWeight.ExtraBold)
             }
         }
 
         Column(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(30.dp)).background(
-                androidx.compose.ui.graphics.Brush.linearGradient(listOf(InkSoft, Ink))
-            ).padding(22.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(30.dp))
+                .background(Brush.linearGradient(listOf(Color(0xFF214B3A), Ink)))
+                .padding(22.dp),
+            verticalArrangement = Arrangement.spacedBy(18.dp)
         ) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("TODAY, IN BALANCE", color = Color(0xFFB9D3C6), fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.6.sp)
-                Text(if (hasUsageAccess) "● TRACKING" else "○ NOT CONNECTED", color = Mint, fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("YOUR DIGITAL BALANCE", color = Color(0xFFB9D9C7), fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp)
+                    Text(if (hasUsageAccess) "A little more present." else "Start with awareness.", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+                }
+                Box(Modifier.clip(CircleShape).background(Color(0xFF315B49)).padding(horizontal = 11.dp, vertical = 7.dp)) {
+                    Text(if (hasUsageAccess) "LIVE" else "SETUP", color = Mint, fontSize = 9.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.sp)
+                }
             }
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(18.dp)) {
-                Box(Modifier.size(142.dp), contentAlignment = Alignment.Center) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+                Box(Modifier.size(148.dp), contentAlignment = Alignment.Center) {
                     Canvas(Modifier.fillMaxSize()) {
-                        val stroke = 11.dp.toPx()
-                        drawArc(Color(0xFF355247), -90f, 360f, false, style = Stroke(stroke, cap = StrokeCap.Round))
-                        if (hasUsageAccess) {
-                            drawArc(Mint, -90f, 360f * progress, false, style = Stroke(stroke, cap = StrokeCap.Round))
-                        }
+                        val stroke = 10.dp.toPx()
+                        drawArc(Color(0xFF3A5A4D), -90f, 360f, false, style = Stroke(stroke, cap = StrokeCap.Round))
+                        if (hasUsageAccess) drawArc(Mint, -90f, 360f * progress, false, style = Stroke(stroke, cap = StrokeCap.Round))
                     }
-                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                        Text(if (hasUsageAccess) formatDuration(trackedMinutes) else "—:—", color = Color.White, fontSize = 29.sp, fontWeight = FontWeight.Bold)
-                        Text("SOCIAL TIME", color = Color(0xFFB9D3C6), fontSize = 8.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(if (hasUsageAccess) formatDuration(trackedMinutes) else "—:—", color = Color.White, fontSize = 30.sp, fontWeight = FontWeight.Bold, letterSpacing = (-1).sp)
+                        Text("HOURS : MIN", color = Color(0xFFB9D9C7), fontSize = 8.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
                     }
                 }
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(if (hasUsageAccess) "${(progress * 100).toInt()}%" else "A fresh start", color = Mint, fontSize = 31.sp, fontWeight = FontWeight.Bold)
-                    Text(if (hasUsageAccess) "of your daily intention" else "Connect your usage to see your real social app time.", color = Color(0xFFB9D3C6), fontSize = 12.sp, lineHeight = 17.sp)
-                    Text("${goalMinutes / 60}h ${goalMinutes % 60}m daily goal", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                    Text(if (hasUsageAccess) "${(progress * 100).toInt()}%" else "Your day", color = Mint, fontSize = 30.sp, fontWeight = FontWeight.Bold)
+                    Text(if (hasUsageAccess) "of your daily social-time goal" else "Connect screen time to see your real usage.", color = Color(0xFFC2D7CB), fontSize = 12.sp, lineHeight = 18.sp)
+                    Text("${formatGoal(goalMinutes)} daily goal", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                 }
             }
             if (!hasUsageAccess) {
                 Button(
                     onClick = onEnableAccess,
-                    Modifier.fillMaxWidth().height(50.dp),
-                    shape = RoundedCornerShape(16.dp),
+                    Modifier.fillMaxWidth().height(52.dp),
+                    shape = RoundedCornerShape(17.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = Mint, contentColor = Ink)
-                ) { Text("Connect screen time  →", fontWeight = FontWeight.Bold) }
-                Text("Your usage data stays on this device.", color = Color(0xFFB9D3C6), fontSize = 11.sp)
+                ) { Text("Connect screen time  →", fontWeight = FontWeight.Bold, fontSize = 14.sp) }
+                Text("Private by design · Your data stays on this phone", color = Color(0xFFB9D9C7), fontSize = 10.sp)
             } else {
-                val left = (goalMinutes - trackedMinutes).coerceAtLeast(0)
-                Text(if (left > 0) "${formatDuration(left)} left to your daily goal" else "Daily goal reached. Take a mindful pause.", color = Mint, fontSize = 12.sp, fontWeight = FontWeight.Medium)
-                Text("REFRESH DATA  ↻", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.clickable { onRefresh() })
-            }
-        }
-
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text("Your daily intention", color = Ink, fontSize = 19.sp, fontWeight = FontWeight.Bold)
-                Text("A goal that feels realistic, not restrictive.", color = Muted, fontSize = 11.sp)
-            }
-            Text("EDIT", color = Leaf, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
-        }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf(120, 150, 180, 240).forEach { value ->
-                val selected = goalMinutes == value
-                Column(
-                    Modifier.weight(1f).clip(RoundedCornerShape(16.dp))
-                        .background(if (selected) Leaf else Color.White)
-                        .then(if (selected) Modifier else Modifier.border(1.dp, Line, RoundedCornerShape(16.dp)))
-                        .clickable { onGoalChange(value) }.padding(vertical = 13.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    Text(formatGoal(value), color = if (selected) Color.White else Ink, fontSize = 15.sp, fontWeight = FontWeight.Bold)
-                    Text(if (selected) "SELECTED" else "GOAL", color = if (selected) Color(0xFFD7F0E2) else Muted, fontSize = 7.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.6.sp)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Text(if (remaining > 0) "${formatDuration(remaining)} left today" else "Daily intention reached", color = Mint, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    Text("↻ Refresh", color = Color.White, fontSize = 11.sp, modifier = Modifier.clickable { onRefresh() })
                 }
             }
         }
 
-        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(23.dp)).background(Color.White).padding(19.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-            Text("A thought to carry today", color = Leaf, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.1.sp)
-            Text("Your attention is a little like a garden. What you give it time to grow matters.", color = Ink, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, lineHeight = 23.sp)
-            Text("Take one intentional pause before your next scroll.", color = Muted, fontSize = 11.sp)
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Bottom) {
+                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text("Set your intention", color = Ink, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                    Text("Choose a daily social-time goal", color = Muted, fontSize = 12.sp)
+                }
+                Text(formatGoal(goalMinutes), color = Leaf, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                listOf(120, 150, 180, 240).forEach { value ->
+                    val selected = goalMinutes == value
+                    Column(
+                        Modifier.weight(1f).clip(RoundedCornerShape(18.dp))
+                            .background(if (selected) Leaf else Color.White)
+                            .border(1.dp, if (selected) Leaf else Line, RoundedCornerShape(18.dp))
+                            .clickable { onGoalChange(value) }.padding(vertical = 13.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Text(formatGoal(value), color = if (selected) Color.White else Ink, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                        Text(when (value) { 120 -> "LIGHT"; 150 -> "BALANCED"; 180 -> "FLEX"; else -> "OPEN" }, color = if (selected) Color(0xFFD9F1E3) else Muted, fontSize = 7.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.5.sp)
+                    }
+                }
+            }
+        }
+
+        Row(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(Color.White).padding(18.dp),
+            verticalAlignment = Alignment.Top,
+            horizontalArrangement = Arrangement.spacedBy(13.dp)
+        ) {
+            Box(Modifier.size(42.dp).clip(RoundedCornerShape(14.dp)).background(Color(0xFFE2F1E8)), contentAlignment = Alignment.Center) {
+                Text("✳", color = Leaf, fontSize = 22.sp)
+            }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                Text("A little more present", color = Ink, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                Text("Your attention is worth protecting. Take one intentional pause before your next scroll.", color = Muted, fontSize = 12.sp, lineHeight = 18.sp)
+            }
         }
         Text("MINDFUL  ·  Your attention is valuable", color = Muted, fontSize = 10.sp, modifier = Modifier.padding(bottom = 8.dp))
     }
@@ -250,86 +262,69 @@ private fun HomeScreen(
 
 @androidx.compose.runtime.Composable
 private fun InsightsScreen(hasUsageAccess: Boolean, trackedMinutes: Long, goalMinutes: Int, onEnableAccess: () -> Unit) {
-    Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(22.dp),
-        verticalArrangement = Arrangement.spacedBy(18.dp)
-    ) {
-        ScreenHeading("Your insights", "Understand your patterns without judgement.")
-        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(26.dp)).background(Ink).padding(22.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("TODAY'S SOCIAL APP TIME", color = Color(0xFFB9D3C6), fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.3.sp)
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(22.dp), verticalArrangement = Arrangement.spacedBy(17.dp)) {
+        ScreenHeading("Your patterns", "Clarity over judgement. Understand where your time goes.")
+        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(27.dp)).background(Brush.linearGradient(listOf(Color(0xFF214B3A), Ink))).padding(22.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("TODAY'S SOCIAL TIME", color = Color(0xFFB9D9C7), fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.3.sp)
             Text(if (hasUsageAccess) formatDuration(trackedMinutes) else "Not connected", color = Color.White, fontSize = 38.sp, fontWeight = FontWeight.Bold)
-            Text(if (hasUsageAccess) "Your combined time across supported social apps." else "Connect usage access to begin seeing your daily total.", color = Color(0xFFB9D3C6), fontSize = 12.sp, lineHeight = 18.sp)
-            if (!hasUsageAccess) {
-                Button(onClick = onEnableAccess, colors = ButtonDefaults.buttonColors(containerColor = Mint, contentColor = Ink)) {
-                    Text("Connect usage access", fontWeight = FontWeight.Bold)
-                }
-            }
+            Text(if (hasUsageAccess) "Combined time across supported social apps." else "Connect usage access to begin seeing your daily total.", color = Color(0xFFC2D7CB), fontSize = 12.sp, lineHeight = 18.sp)
+            if (!hasUsageAccess) Button(onClick = onEnableAccess, colors = ButtonDefaults.buttonColors(containerColor = Mint, contentColor = Ink)) { Text("Connect screen time", fontWeight = FontWeight.Bold) }
         }
-        InfoTile("Daily intention", formatGoal(goalMinutes), "Your current personal screen-time goal.")
-        InfoTile("Your data", "On this device", "MINDFUL reads Android usage statistics locally. It does not upload them.")
-        InfoTile("Next insight", "App-by-app breakdown", "Detailed app rankings and weekly trends are planned for a future update.")
+        InfoTile("Your daily intention", formatGoal(goalMinutes), "A personal boundary you can change at any time.")
+        InfoTile("Privacy", "On this device", "Usage totals are read locally. MINDFUL does not upload your screen-time data.")
+        InfoTile("Coming into focus", "App-by-app insights", "Detailed app rankings and weekly trends are planned for a future update.")
     }
 }
 
 @androidx.compose.runtime.Composable
 private fun FocusScreen(goalMinutes: Int, onGoalChange: (Int) -> Unit) {
-    Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(22.dp),
-        verticalArrangement = Arrangement.spacedBy(18.dp)
-    ) {
-        ScreenHeading("Make space to focus", "Small, intentional breaks can change the shape of your day.")
-        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(Ink).padding(23.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("YOUR DAILY PROMISE", color = Mint, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp)
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(22.dp), verticalArrangement = Arrangement.spacedBy(17.dp)) {
+        ScreenHeading("Find your focus", "Protect a little space for what matters to you.")
+        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(27.dp)).background(Brush.linearGradient(listOf(Color(0xFF214B3A), Ink))).padding(23.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("YOUR DAILY INTENTION", color = Mint, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp)
             Text(formatGoal(goalMinutes), color = Color.White, fontSize = 42.sp, fontWeight = FontWeight.Bold)
-            Text("A gentle boundary for social apps. You can adjust it whenever life changes.", color = Color(0xFFB9D3C6), fontSize = 13.sp, lineHeight = 19.sp)
+            Text("A gentle boundary for social apps. Make it fit your life, not the other way around.", color = Color(0xFFC2D7CB), fontSize = 13.sp, lineHeight = 19.sp)
         }
-        Text("Choose a goal", color = Ink, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+        Text("Choose your rhythm", color = Ink, fontSize = 18.sp, fontWeight = FontWeight.Bold)
         listOf(120, 150, 180, 240).forEach { value ->
             val selected = value == goalMinutes
             Row(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(17.dp))
-                    .background(if (selected) Pale else Color.White)
-                    .border(1.dp, if (selected) Leaf else Line, RoundedCornerShape(17.dp))
-                    .clickable { onGoalChange(value) }.padding(17.dp),
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(17.dp)).background(if (selected) Color(0xFFE5F2E9) else Color.White)
+                    .border(1.dp, if (selected) Leaf else Line, RoundedCornerShape(17.dp)).clickable { onGoalChange(value) }.padding(17.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     Text(formatGoal(value), color = Ink, fontSize = 17.sp, fontWeight = FontWeight.Bold)
-                    Text(when (value) { 120 -> "A little more room"; 150 -> "A balanced day"; 180 -> "A flexible routine"; else -> "A relaxed limit" }, color = Muted, fontSize = 11.sp)
+                    Text(when (value) { 120 -> "Light and intentional"; 150 -> "A balanced routine"; 180 -> "Room to be flexible"; else -> "An open approach" }, color = Muted, fontSize = 11.sp)
                 }
                 Text(if (selected) "✓" else "○", color = Leaf, fontSize = 20.sp, fontWeight = FontWeight.Bold)
             }
         }
-        InfoTile("Coming next", "Focus sessions", "Timed focus sessions and app-blocking controls are not active in this version yet.")
+        InfoTile("On the way", "Focus sessions", "A focus timer and app-blocking controls are not active in this version yet.")
     }
 }
 
 @androidx.compose.runtime.Composable
 private fun ProfileScreen(hasUsageAccess: Boolean, onEnableAccess: () -> Unit, onRefresh: () -> Unit) {
-    Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(22.dp),
-        verticalArrangement = Arrangement.spacedBy(18.dp)
-    ) {
-        ScreenHeading("Your space", "Your settings, your boundaries, your data.")
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(22.dp), verticalArrangement = Arrangement.spacedBy(17.dp)) {
+        ScreenHeading("Your MINDFUL space", "Simple settings. Your data stays yours.")
         Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(Color.White).padding(19.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("PRIVACY & PERMISSIONS", color = Leaf, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp)
-            Text("Usage access", color = Ink, fontSize = 17.sp, fontWeight = FontWeight.Bold)
-            Text(if (hasUsageAccess) "Connected. MINDFUL can read supported app usage on this device." else "Not connected. Allow access to show your social app time.", color = Muted, fontSize = 12.sp, lineHeight = 18.sp)
-            Button(onClick = if (hasUsageAccess) onRefresh else onEnableAccess, colors = ButtonDefaults.buttonColors(containerColor = Leaf)) {
-                Text(if (hasUsageAccess) "Refresh usage data" else "Open usage access settings")
-            }
+            Text("PERMISSIONS", color = Leaf, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp)
+            Text("Screen-time access", color = Ink, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+            Text(if (hasUsageAccess) "Connected · MINDFUL can read supported app usage on this phone." else "Not connected · Allow access to see your daily social-time total.", color = Muted, fontSize = 12.sp, lineHeight = 18.sp)
+            Button(onClick = if (hasUsageAccess) onRefresh else onEnableAccess, colors = ButtonDefaults.buttonColors(containerColor = Leaf)) { Text(if (hasUsageAccess) "Refresh data" else "Connect screen time") }
         }
-        InfoTile("Privacy", "Local by design", "Your screen-time totals are read on your phone. No account is required for this foundation.")
+        InfoTile("Privacy", "Private by design", "Your screen-time totals are read on your phone. No account is required.")
         InfoTile("About MINDFUL", "Make room for life.", "A calmer relationship with your attention, one day at a time.")
-        Text("Version 0.1 · Early access", color = Muted, fontSize = 11.sp)
+        Text("Version 0.2 · Early access", color = Muted, fontSize = 11.sp)
     }
 }
 
 @androidx.compose.runtime.Composable
 private fun ScreenHeading(title: String, subtitle: String) {
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text("MINDFUL", color = Leaf, fontSize = 11.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 2.5.sp)
-        Text(title, color = Ink, fontSize = 28.sp, fontWeight = FontWeight.Bold)
+        Text("MINDFUL  /  EXPLORE", color = Leaf, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.8.sp)
+        Text(title, color = Ink, fontSize = 28.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.5).sp)
         Text(subtitle, color = Muted, fontSize = 13.sp, lineHeight = 19.sp)
     }
 }
@@ -345,17 +340,16 @@ private fun InfoTile(title: String, value: String, detail: String) {
 
 @androidx.compose.runtime.Composable
 private fun BottomNavigation(selectedTab: String, onSelect: (String) -> Unit) {
-    val tabs = listOf("Home" to "⌂", "Insights" to "◷", "Focus" to "◎", "Profile" to "◌")
+    val tabs = listOf("Today" to "⌂", "Trends" to "◷", "Focus" to "◎", "You" to "◌")
     Row(
-        Modifier.fillMaxWidth().background(Color.White).padding(horizontal = 10.dp, vertical = 9.dp),
+        Modifier.fillMaxWidth().background(Color.White).padding(horizontal = 12.dp, vertical = 9.dp),
         horizontalArrangement = Arrangement.SpaceAround,
         verticalAlignment = Alignment.CenterVertically
     ) {
         tabs.forEach { (label, symbol) ->
             val selected = selectedTab == label
             Column(
-                Modifier.weight(1f).clip(RoundedCornerShape(15.dp))
-                    .background(if (selected) Pale else Color.Transparent)
+                Modifier.weight(1f).clip(RoundedCornerShape(16.dp)).background(if (selected) Color(0xFFE5F2E9) else Color.Transparent)
                     .clickable { onSelect(label) }.padding(vertical = 7.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(2.dp)
