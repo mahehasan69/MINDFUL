@@ -60,6 +60,14 @@ import java.util.Locale
 import java.net.HttpURLConnection
 import java.net.URL
 import org.json.JSONObject
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import android.util.Base64
+import java.security.KeyStore
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
 
 private val Ink = Color(0xFF10251E)
 private val Forest = Color(0xFF17392D)
@@ -317,7 +325,7 @@ private fun FocusScreen(goalMinutes: Int, onGoalChange: (Int) -> Unit) {
 private fun AccountScreen(hasUsageAccess: Boolean, onEnableAccess: () -> Unit, onRefresh: () -> Unit) {
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("mindful_session", Context.MODE_PRIVATE) }
-    var token by remember { mutableStateOf(prefs.getString("token", "") ?: "") }
+    var token by remember { mutableStateOf(SessionVault.read(context)) }
     var username by remember { mutableStateOf("") }
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
@@ -342,7 +350,7 @@ private fun AccountScreen(hasUsageAccess: Boolean, onEnableAccess: () -> Unit, o
                         accountName = user?.optString("username").orEmpty()
                         accountEmail = user?.optString("email").orEmpty()
                     } else {
-                        prefs.edit().remove("token").apply()
+                        SessionVault.clear(context)
                         token = ""
                         message = "Your session expired. Please sign in again."
                     }
@@ -404,7 +412,7 @@ private fun AccountScreen(hasUsageAccess: Boolean, onEnableAccess: () -> Unit, o
                                 val data = JSONObject(result.second)
                                 val newToken = data.optString("token")
                                 val user = data.optJSONObject("user")
-                                prefs.edit().putString("token", newToken).apply()
+                                SessionVault.write(context, newToken)
                                 token = newToken
                                 accountName = user?.optString("username").orEmpty()
                                 accountEmail = user?.optString("email").orEmpty()
@@ -504,4 +512,51 @@ private fun formatGoal(minutes: Int): String {
     val hours = minutes / 60
     val mins = minutes % 60
     return if (mins == 0) "${hours}h" else "${hours}h ${mins}m"
+}
+
+
+private object SessionVault {
+    private const val KEY_ALIAS = "mindful_session_key"
+    private const val PREFS = "mindful_session"
+
+    private fun key(): SecretKey {
+        val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        (store.getKey(KEY_ALIAS, null) as? SecretKey)?.let { return it }
+        val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
+        generator.init(KeyGenParameterSpec.Builder(KEY_ALIAS,
+            KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+            .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+            .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+            .setRandomizedEncryptionRequired(true).build())
+        return generator.generateKey()
+    }
+
+    fun write(context: Context, value: String) {
+        require(value.isNotBlank())
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE, key())
+        val encrypted = cipher.doFinal(value.toByteArray(Charsets.UTF_8))
+        val stored = Base64.encodeToString(cipher.iv + encrypted, Base64.NO_WRAP)
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putString("token", stored).apply()
+    }
+
+    fun read(context: Context): String {
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val stored = prefs.getString("token", null) ?: return ""
+        return try {
+            val bytes = Base64.decode(stored, Base64.NO_WRAP)
+            require(bytes.size > 12)
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, bytes.copyOfRange(0, 12)))
+            String(cipher.doFinal(bytes.copyOfRange(12, bytes.size)), Charsets.UTF_8)
+        } catch (_: Exception) {
+            clear(context)
+            ""
+        }
+    }
+
+    fun clear(context: Context) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().remove("token").apply()
+    }
 }
