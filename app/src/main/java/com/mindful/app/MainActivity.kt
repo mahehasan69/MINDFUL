@@ -442,14 +442,23 @@ private fun AccountScreen(hasUsageAccess: Boolean, onEnableAccess: () -> Unit, o
 }
 
 private fun mindfulRequest(method: String, path: String, payload: String? = null, token: String? = null): Pair<Int, String> {
+    if (path !in setOf("/api/me", "/api/logout", "/api/register", "/api/login") || method !in setOf("GET", "POST")) {
+        return 0 to """{"error":"Request not allowed."}"""
+    }
+    if (payload != null && payload.toByteArray(Charsets.UTF_8).size > 65536) {
+        return 413 to """{"error":"Request too large."}"""
+    }
+    var connection: HttpURLConnection? = null
     return try {
-        val connection = (URL("https://mindful-api.mahehassan69.workers.dev$path").openConnection() as HttpURLConnection).apply {
+        connection = (URL("https://mindful-api.mahehassan69.workers.dev$path").openConnection() as HttpURLConnection).apply {
             requestMethod = method
-            connectTimeout = 15000
-            readTimeout = 15000
+            connectTimeout = 10000
+            readTimeout = 10000
+            useCaches = false
             setRequestProperty("Accept", "application/json")
             if (payload != null) {
                 doOutput = true
+                setFixedLengthStreamingMode(payload.toByteArray(Charsets.UTF_8).size)
                 setRequestProperty("Content-Type", "application/json; charset=utf-8")
             }
             if (!token.isNullOrBlank()) setRequestProperty("Authorization", "Bearer $token")
@@ -457,11 +466,24 @@ private fun mindfulRequest(method: String, path: String, payload: String? = null
         if (payload != null) connection.outputStream.use { it.write(payload.toByteArray(Charsets.UTF_8)) }
         val code = connection.responseCode
         val stream = if (code in 200..299) connection.inputStream else connection.errorStream
-        val response = stream?.bufferedReader()?.use { it.readText() } ?: ""
-        connection.disconnect()
+        val response = stream?.use { input ->
+            val output = java.io.ByteArrayOutputStream()
+            val buffer = ByteArray(4096)
+            var total = 0
+            while (true) {
+                val count = input.read(buffer)
+                if (count < 0) break
+                total += count
+                if (total > 65536) throw java.io.IOException("Response too large")
+                output.write(buffer, 0, count)
+            }
+            output.toString("UTF-8")
+        } ?: ""
         code to response
-    } catch (e: Exception) {
-        0 to (e.message ?: "Network error")
+    } catch (_: Exception) {
+        0 to """{"error":"Could not connect. Check your connection and try again."}"""
+    } finally {
+        connection?.disconnect()
     }
 }
 
