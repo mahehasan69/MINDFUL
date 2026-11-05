@@ -4,6 +4,7 @@ import android.app.AppOpsManager
 import android.app.usage.UsageStatsManager
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.os.Bundle
@@ -86,10 +87,13 @@ class MainActivity : ComponentActivity() {
     private var hasUsageAccess by mutableStateOf(false)
     private var trackedMinutes by mutableStateOf(0L)
     private var goalMinutes by mutableStateOf(180)
+    private var overlayAllowed by mutableStateOf(false)
+    private var overlayEnabled by mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         refreshUsage()
+        refreshOverlayState()
         setContent {
             MINDFULTheme {
                 Surface(Modifier.fillMaxSize(), color = CanvasColor) {
@@ -99,7 +103,11 @@ class MainActivity : ComponentActivity() {
                         goalMinutes = goalMinutes,
                         onEnableAccess = { startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)) },
                         onRefresh = { refreshUsage() },
-                        onGoalChange = { goalMinutes = it }
+                        onGoalChange = { goalMinutes = it },
+                        overlayAllowed = overlayAllowed,
+                        overlayEnabled = overlayEnabled,
+                        onEnableOverlay = { enableOverlay() },
+                        onDisableOverlay = { disableOverlay() }
                     )
                 }
             }
@@ -109,6 +117,29 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         refreshUsage()
+        refreshOverlayState()
+    }
+
+    private fun refreshOverlayState() {
+        overlayAllowed = Settings.canDrawOverlays(this)
+        overlayEnabled = getSharedPreferences("mindful_overlay", MODE_PRIVATE).getBoolean("enabled", false)
+    }
+
+    private fun enableOverlay() {
+        if (!Settings.canDrawOverlays(this)) {
+            startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
+            return
+        }
+        val intent = Intent(this, FloatingAssistantService::class.java)
+        if (android.os.Build.VERSION.SDK_INT >= 26) startForegroundService(intent) else startService(intent)
+        getSharedPreferences("mindful_overlay", MODE_PRIVATE).edit().putBoolean("enabled", true).apply()
+        refreshOverlayState()
+    }
+
+    private fun disableOverlay() {
+        stopService(Intent(this, FloatingAssistantService::class.java))
+        getSharedPreferences("mindful_overlay", MODE_PRIVATE).edit().putBoolean("enabled", false).apply()
+        refreshOverlayState()
     }
 
     private fun refreshUsage() {
@@ -142,13 +173,17 @@ private fun MindfulApp(
     goalMinutes: Int,
     onEnableAccess: () -> Unit,
     onRefresh: () -> Unit,
-    onGoalChange: (Int) -> Unit
+    onGoalChange: (Int) -> Unit,
+    overlayAllowed: Boolean,
+    overlayEnabled: Boolean,
+    onEnableOverlay: () -> Unit,
+    onDisableOverlay: () -> Unit
 ) {
     var selectedTab by remember { mutableStateOf("Today") }
     Column(Modifier.fillMaxSize().background(CanvasColor)) {
         Box(Modifier.weight(1f)) {
             when (selectedTab) {
-                "Today" -> HomeScreen(hasUsageAccess, trackedMinutes, goalMinutes, onEnableAccess, onRefresh, onGoalChange)
+                "Today" -> HomeScreen(hasUsageAccess, trackedMinutes, goalMinutes, onEnableAccess, onRefresh, onGoalChange, overlayAllowed, overlayEnabled, onEnableOverlay, onDisableOverlay)
                 "Trends" -> InsightsScreen(hasUsageAccess, trackedMinutes, goalMinutes, onEnableAccess)
                 "Focus" -> FocusScreen(goalMinutes, onGoalChange)
                 else -> AccountScreen(hasUsageAccess, onEnableAccess, onRefresh)
@@ -165,7 +200,11 @@ private fun HomeScreen(
     goalMinutes: Int,
     onEnableAccess: () -> Unit,
     onRefresh: () -> Unit,
-    onGoalChange: (Int) -> Unit
+    onGoalChange: (Int) -> Unit,
+    overlayAllowed: Boolean,
+    overlayEnabled: Boolean,
+    onEnableOverlay: () -> Unit,
+    onDisableOverlay: () -> Unit
 ) {
     val progress = (trackedMinutes.toFloat() / goalMinutes.coerceAtLeast(1)).coerceIn(0f, 1f)
     val date = SimpleDateFormat("EEEE, d MMM", Locale.getDefault()).format(Date())
@@ -241,6 +280,14 @@ private fun HomeScreen(
                 Text("TIME LEFT", color = soft, fontSize = 8.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp)
                 Text(if (hasUsageAccess) formatDuration(remaining) else "—", color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.SemiBold)
                 Text("until your goal", color = soft, fontSize = 10.sp)
+            }
+        }
+        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(23.dp)).background(Color(0xFF102820)).border(1.dp, Color(0xFF315849), RoundedCornerShape(23.dp)).padding(17.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("FLOATING MINDFUL ASSISTANT", color = Mint, fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp)
+            Text("See your screen-time counter while using other apps.", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+            Text(if (overlayEnabled) "Assistant is enabled. You can turn it off anytime." else if (overlayAllowed) "Overlay permission is ready." else "Allow display over other apps to show the floating counter.", color = Color(0xFF9BB9AA), fontSize = 11.sp)
+            Button(onClick = if (overlayEnabled) onDisableOverlay else onEnableOverlay, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = Mint, contentColor = Color(0xFF061712))) {
+                Text(if (overlayEnabled) "Turn off floating assistant" else if (overlayAllowed) "Start floating assistant" else "Allow floating assistant", fontWeight = FontWeight.Bold)
             }
         }
         Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(23.dp)).background(panel).border(1.dp, Color(0xFF25483B), RoundedCornerShape(23.dp)).padding(17.dp), verticalArrangement = Arrangement.spacedBy(13.dp)) {
