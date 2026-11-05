@@ -360,11 +360,8 @@ private fun AccountScreen(hasUsageAccess: Boolean, onEnableAccess: () -> Unit, o
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("mindful_session", Context.MODE_PRIVATE) }
     var token by remember { mutableStateOf(SessionVault.read(context)) }
-    var username by remember { mutableStateOf("") }
-    var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
-    var identifier by remember { mutableStateOf("") }
-    var isRegister by remember { mutableStateOf(false) }
+    var identifier by remember { mutableStateOf("mahehasan") }
     var accountName by remember { mutableStateOf("") }
     var accountEmail by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
@@ -394,18 +391,19 @@ private fun AccountScreen(hasUsageAccess: Boolean, onEnableAccess: () -> Unit, o
     }
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(22.dp), verticalArrangement = Arrangement.spacedBy(17.dp)) {
-        ScreenHeading("Your MINDFUL account", "Your space, synced securely across your devices.")
+        ScreenHeading("Your MINDFUL account", "Your private space, synced securely across your devices.")
         if (token.isNotBlank() && accountName.isNotBlank()) {
             Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(26.dp)).background(Brush.linearGradient(listOf(Color(0xFF214B3A), Ink))).padding(22.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("SIGNED IN", color = Mint, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp)
                 Text(accountName, color = Color.White, fontSize = 25.sp, fontWeight = FontWeight.Bold)
                 Text(accountEmail, color = Color(0xFFC2D7CB), fontSize = 13.sp)
-                Text("Your account is connected to MINDFUL Cloud.", color = Color(0xFFC2D7CB), fontSize = 12.sp)
+                Text("This is the only MINDFUL account.", color = Color(0xFFC2D7CB), fontSize = 12.sp)
                 Button(onClick = {
                     busy = true
                     Thread {
                         mindfulRequest("POST", "/api/logout", "{}", token)
                         Handler(Looper.getMainLooper()).post {
+                            SessionVault.clear(context)
                             prefs.edit().remove("token").apply()
                             token = ""; accountName = ""; accountEmail = ""
                             busy = false; message = "You have been signed out."
@@ -417,58 +415,48 @@ private fun AccountScreen(hasUsageAccess: Boolean, onEnableAccess: () -> Unit, o
             Button(onClick = if (hasUsageAccess) onRefresh else onEnableAccess, colors = ButtonDefaults.buttonColors(containerColor = Leaf)) {
                 Text(if (hasUsageAccess) "Refresh screen-time data" else "Connect screen time")
             }
-            InfoTile("Data sync", "Account ready", "Account login is connected. Automatic screen-time uploads will be enabled separately after the sync controls are added.")
+            InfoTile("Data sync", "Account ready", "Automatic screen-time uploads will be enabled separately after the sync controls are added.")
         } else {
             Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(25.dp)).background(Color.White).padding(19.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(if (isRegister) "CREATE YOUR ACCOUNT" else "WELCOME BACK", color = Leaf, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.3.sp)
-                Text(if (isRegister) "A calmer space starts here." else "Your space is waiting.", color = Ink, fontSize = 21.sp, fontWeight = FontWeight.Bold)
-                Text(if (isRegister) "Create an account to keep your MINDFUL settings and activity data connected." else "Sign in to access your MINDFUL account.", color = Muted, fontSize = 12.sp, lineHeight = 18.sp)
-                if (isRegister) {
-                    OutlinedTextField(value = username, onValueChange = { username = it }, label = { Text("Username") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(value = email, onValueChange = { email = it }, label = { Text("Email address") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                } else {
-                    OutlinedTextField(value = identifier, onValueChange = { identifier = it }, label = { Text("Username or email") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                }
+                Text("PRIVATE ACCOUNT", color = Leaf, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.3.sp)
+                Text("Welcome back.", color = Ink, fontSize = 21.sp, fontWeight = FontWeight.Bold)
+                Text("MINDFUL is configured for one account only.", color = Muted, fontSize = 12.sp, lineHeight = 18.sp)
+                OutlinedTextField(value = identifier, onValueChange = { identifier = it }, label = { Text("Username") }, singleLine = true, readOnly = true, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(value = password, onValueChange = { password = it }, label = { Text("Password") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
                 Button(onClick = {
+                    if (password.isBlank()) { message = "Enter your password."; return@Button }
                     busy = true; message = ""
-                    val payload = JSONObject()
-                    if (isRegister) {
-                        payload.put("username", username.trim())
-                        payload.put("email", email.trim())
-                    } else payload.put("identifier", identifier.trim())
-                    payload.put("password", password)
+                    val payload = JSONObject().put("identifier", "mahehasan").put("password", password)
                     Thread {
-                        val result = mindfulRequest("POST", if (isRegister) "/api/register" else "/api/login", payload.toString())
+                        val result = mindfulRequest("POST", "/api/login", payload.toString())
                         Handler(Looper.getMainLooper()).post {
                             busy = false
                             if (result.first in 200..299) {
                                 val data = JSONObject(result.second)
                                 val newToken = data.optString("token")
                                 val user = data.optJSONObject("user")
-                                SessionVault.write(context, newToken)
-                                token = newToken
-                                accountName = user?.optString("username").orEmpty()
-                                accountEmail = user?.optString("email").orEmpty()
-                                checkedSession = true
-                                password = ""
-                                message = if (isRegister) "Account created successfully." else "Welcome back."
+                                if (newToken.isBlank() || user == null) {
+                                    message = "The server returned an incomplete sign-in response."
+                                } else {
+                                    SessionVault.write(context, newToken)
+                                    token = newToken
+                                    accountName = user.optString("username")
+                                    accountEmail = user.optString("email")
+                                    checkedSession = true
+                                    password = ""
+                                    message = "Welcome back."
+                                }
                             } else {
-                                message = try { JSONObject(result.second).optString("error", "Something went wrong.") } catch (_: Exception) { "Could not connect. Please try again." }
+                                message = try { JSONObject(result.second).optString("error", "Sign-in failed (HTTP ${result.first}).") } catch (_: Exception) { "Sign-in failed (HTTP ${result.first})." }
                             }
                         }
                     }.start()
                 }, enabled = !busy, modifier = Modifier.fillMaxWidth().height(50.dp), shape = RoundedCornerShape(15.dp), colors = ButtonDefaults.buttonColors(containerColor = Leaf)) {
-                    Text(if (busy) "Please wait…" else if (isRegister) "Create account" else "Sign in", fontWeight = FontWeight.Bold)
-                }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
-                    Text(if (isRegister) "Already have an account?  " else "New to MINDFUL?  ", color = Muted, fontSize = 12.sp)
-                    Text(if (isRegister) "Sign in" else "Create account", color = Leaf, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.clickable { isRegister = !isRegister; message = "" })
+                    Text(if (busy) "Please wait…" else "Sign in", fontWeight = FontWeight.Bold)
                 }
             }
-            if (message.isNotBlank()) Text(message, color = if (message.contains("success") || message.contains("Welcome")) Leaf else Muted, fontSize = 12.sp)
-            InfoTile("Your privacy matters", "Separate accounts", "Each account has its own private records. Never share your password with anyone.")
-            Text("Password recovery by email is not active yet. We will add verified email recovery before relying on it.", color = Muted, fontSize = 11.sp, lineHeight = 16.sp)
+            if (message.isNotBlank()) Text(message, color = if (message.contains("Welcome")) Leaf else Muted, fontSize = 12.sp)
+            InfoTile("Private by design", "Single account", "Public registration and additional user accounts are disabled.")
         }
         if (busy && token.isNotBlank() && accountName.isBlank()) Text("Checking your secure session…", color = Muted, fontSize = 12.sp)
         Text("MINDFUL CLOUD  ·  Secure connection", color = Muted, fontSize = 10.sp)
