@@ -362,6 +362,7 @@ private fun AccountScreen(hasUsageAccess: Boolean, onEnableAccess: () -> Unit, o
     var token by remember { mutableStateOf(SessionVault.read(context)) }
     var password by remember { mutableStateOf("") }
     var identifier by remember { mutableStateOf("mahehasan") }
+    var isSetup by remember { mutableStateOf(true) }
     var accountName by remember { mutableStateOf("") }
     var accountEmail by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
@@ -418,17 +419,17 @@ private fun AccountScreen(hasUsageAccess: Boolean, onEnableAccess: () -> Unit, o
             InfoTile("Data sync", "Account ready", "Automatic screen-time uploads will be enabled separately after the sync controls are added.")
         } else {
             Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(25.dp)).background(Color.White).padding(19.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("PRIVATE ACCOUNT", color = Leaf, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.3.sp)
-                Text("Welcome back.", color = Ink, fontSize = 21.sp, fontWeight = FontWeight.Bold)
-                Text("MINDFUL is configured for one account only.", color = Muted, fontSize = 12.sp, lineHeight = 18.sp)
+                Text(if (isSetup) "ONE-TIME SETUP" else "PRIVATE ACCOUNT", color = Leaf, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.3.sp)
+                Text(if (isSetup) "Create your private account." else "Welcome back.", color = Ink, fontSize = 21.sp, fontWeight = FontWeight.Bold)
+                Text(if (isSetup) "Create the only MINDFUL account. This setup can be completed once." else "MINDFUL is configured for one account only.", color = Muted, fontSize = 12.sp, lineHeight = 18.sp)
                 OutlinedTextField(value = identifier, onValueChange = { identifier = it }, label = { Text("Username") }, singleLine = true, readOnly = true, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(value = password, onValueChange = { password = it }, label = { Text("Password") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
                 Button(onClick = {
                     if (password.isBlank()) { message = "Enter your password."; return@Button }
                     busy = true; message = ""
-                    val payload = JSONObject().put("identifier", "mahehasan").put("password", password)
+                    val payload = if (isSetup) JSONObject().put("username", "mahehasan").put("email", "mahehasan@mindful.invalid").put("password", password) else JSONObject().put("identifier", "mahehasan").put("password", password)
                     Thread {
-                        val result = mindfulRequest("POST", "/api/login", payload.toString())
+                        val result = mindfulRequest("POST", if (isSetup) "/api/register" else "/api/login", payload.toString())
                         Handler(Looper.getMainLooper()).post {
                             busy = false
                             if (result.first in 200..299) {
@@ -444,7 +445,7 @@ private fun AccountScreen(hasUsageAccess: Boolean, onEnableAccess: () -> Unit, o
                                     accountEmail = user.optString("email")
                                     checkedSession = true
                                     password = ""
-                                    message = "Welcome back."
+                                    message = if (isSetup) "Private account created. Welcome to MINDFUL." else "Welcome back."
                                 }
                             } else {
                                 message = try { JSONObject(result.second).optString("error", "Sign-in failed (HTTP ${result.first}).") } catch (_: Exception) { "Sign-in failed (HTTP ${result.first})." }
@@ -452,11 +453,15 @@ private fun AccountScreen(hasUsageAccess: Boolean, onEnableAccess: () -> Unit, o
                         }
                     }.start()
                 }, enabled = !busy, modifier = Modifier.fillMaxWidth().height(50.dp), shape = RoundedCornerShape(15.dp), colors = ButtonDefaults.buttonColors(containerColor = Leaf)) {
-                    Text(if (busy) "Please wait…" else "Sign in", fontWeight = FontWeight.Bold)
+                    Text(if (busy) "Please wait…" else if (isSetup) "Create private account" else "Sign in", fontWeight = FontWeight.Bold)
                 }
             }
-            if (message.isNotBlank()) Text(message, color = if (message.contains("Welcome")) Leaf else Muted, fontSize = 12.sp)
-            InfoTile("Private by design", "Single account", "Public registration and additional user accounts are disabled.")
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
+                Text(if (isSetup) "Already created it?  " else "First time here?  ", color = Muted, fontSize = 12.sp)
+                Text(if (isSetup) "Sign in" else "Create account", color = Leaf, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.clickable { isSetup = !isSetup; password = ""; message = "" })
+            }
+            if (message.isNotBlank()) Text(message, color = if (message.contains("Welcome") || message.contains("created")) Leaf else Muted, fontSize = 12.sp)
+            InfoTile("Private by design", "Single account", "Only the mahehasan account can exist. One-time setup is disabled after creation.")
         }
         if (busy && token.isNotBlank() && accountName.isBlank()) Text("Checking your secure session…", color = Muted, fontSize = 12.sp)
         Text("MINDFUL CLOUD  ·  Secure connection", color = Muted, fontSize = 10.sp)
