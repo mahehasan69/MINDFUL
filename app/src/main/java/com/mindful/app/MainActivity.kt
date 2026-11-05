@@ -4,6 +4,8 @@ import android.app.AppOpsManager
 import android.app.usage.UsageStatsManager
 import android.content.Context
 import android.content.Intent
+import android.os.Handler
+import android.os.Looper
 import android.os.Bundle
 import android.os.Process
 import android.provider.Settings
@@ -31,8 +33,11 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Surface
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -51,6 +56,9 @@ import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
+import java.net.HttpURLConnection
+import java.net.URL
+import org.json.JSONObject
 
 private val Ink = Color(0xFF10251E)
 private val Forest = Color(0xFF17392D)
@@ -134,7 +142,7 @@ private fun MindfulApp(
                 "Today" -> HomeScreen(hasUsageAccess, trackedMinutes, goalMinutes, onEnableAccess, onRefresh, onGoalChange)
                 "Trends" -> InsightsScreen(hasUsageAccess, trackedMinutes, goalMinutes, onEnableAccess)
                 "Focus" -> FocusScreen(goalMinutes, onGoalChange)
-                else -> ProfileScreen(hasUsageAccess, onEnableAccess, onRefresh)
+                else -> AccountScreen(hasUsageAccess, onEnableAccess, onRefresh)
             }
         }
         BottomNavigation(selectedTab) { selectedTab = it }
@@ -305,18 +313,146 @@ private fun FocusScreen(goalMinutes: Int, onGoalChange: (Int) -> Unit) {
 }
 
 @androidx.compose.runtime.Composable
-private fun ProfileScreen(hasUsageAccess: Boolean, onEnableAccess: () -> Unit, onRefresh: () -> Unit) {
+private fun AccountScreen(hasUsageAccess: Boolean, onEnableAccess: () -> Unit, onRefresh: () -> Unit) {
+    val context = LocalContext.current
+    val prefs = remember { context.getSharedPreferences("mindful_session", Context.MODE_PRIVATE) }
+    var token by remember { mutableStateOf(prefs.getString("token", "") ?: "") }
+    var username by remember { mutableStateOf("") }
+    var email by remember { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
+    var identifier by remember { mutableStateOf("") }
+    var isRegister by remember { mutableStateOf(false) }
+    var accountName by remember { mutableStateOf("") }
+    var accountEmail by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var message by remember { mutableStateOf("") }
+    var checkedSession by remember { mutableStateOf(false) }
+
+    androidx.compose.runtime.LaunchedEffect(token) {
+        if (token.isNotBlank() && !checkedSession) {
+            busy = true
+            Thread {
+                val result = mindfulRequest("GET", "/api/me", null, token)
+                Handler(Looper.getMainLooper()).post {
+                    busy = false
+                    checkedSession = true
+                    if (result.first in 200..299) {
+                        val user = JSONObject(result.second).optJSONObject("user")
+                        accountName = user?.optString("username").orEmpty()
+                        accountEmail = user?.optString("email").orEmpty()
+                    } else {
+                        prefs.edit().remove("token").apply()
+                        token = ""
+                        message = "Your session expired. Please sign in again."
+                    }
+                }
+            }.start()
+        } else if (token.isBlank()) checkedSession = true
+    }
+
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(22.dp), verticalArrangement = Arrangement.spacedBy(17.dp)) {
-        ScreenHeading("Your MINDFUL space", "Simple settings. Your data stays yours.")
-        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(Color.White).padding(19.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("PERMISSIONS", color = Leaf, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp)
-            Text("Screen-time access", color = Ink, fontSize = 17.sp, fontWeight = FontWeight.Bold)
-            Text(if (hasUsageAccess) "Connected · MINDFUL can read supported app usage on this phone." else "Not connected · Allow access to see your daily social-time total.", color = Muted, fontSize = 12.sp, lineHeight = 18.sp)
-            Button(onClick = if (hasUsageAccess) onRefresh else onEnableAccess, colors = ButtonDefaults.buttonColors(containerColor = Leaf)) { Text(if (hasUsageAccess) "Refresh data" else "Connect screen time") }
+        ScreenHeading("Your MINDFUL account", "Your space, synced securely across your devices.")
+        if (token.isNotBlank() && accountName.isNotBlank()) {
+            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(26.dp)).background(Brush.linearGradient(listOf(Color(0xFF214B3A), Ink))).padding(22.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("SIGNED IN", color = Mint, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp)
+                Text(accountName, color = Color.White, fontSize = 25.sp, fontWeight = FontWeight.Bold)
+                Text(accountEmail, color = Color(0xFFC2D7CB), fontSize = 13.sp)
+                Text("Your account is connected to MINDFUL Cloud.", color = Color(0xFFC2D7CB), fontSize = 12.sp)
+                Button(onClick = {
+                    busy = true
+                    Thread {
+                        mindfulRequest("POST", "/api/logout", "{}", token)
+                        Handler(Looper.getMainLooper()).post {
+                            prefs.edit().remove("token").apply()
+                            token = ""; accountName = ""; accountEmail = ""
+                            busy = false; message = "You have been signed out."
+                        }
+                    }.start()
+                }, enabled = !busy, colors = ButtonDefaults.buttonColors(containerColor = Mint, contentColor = Ink)) { Text("Sign out", fontWeight = FontWeight.Bold) }
+            }
+            InfoTile("Screen-time permission", if (hasUsageAccess) "Connected" else "Not connected", if (hasUsageAccess) "MINDFUL can read supported app usage on this phone." else "Connect usage access to calculate your daily totals.")
+            Button(onClick = if (hasUsageAccess) onRefresh else onEnableAccess, colors = ButtonDefaults.buttonColors(containerColor = Leaf)) {
+                Text(if (hasUsageAccess) "Refresh screen-time data" else "Connect screen time")
+            }
+            InfoTile("Data sync", "Account ready", "Account login is connected. Automatic screen-time uploads will be enabled separately after the sync controls are added.")
+        } else {
+            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(25.dp)).background(Color.White).padding(19.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(if (isRegister) "CREATE YOUR ACCOUNT" else "WELCOME BACK", color = Leaf, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.3.sp)
+                Text(if (isRegister) "A calmer space starts here." else "Your space is waiting.", color = Ink, fontSize = 21.sp, fontWeight = FontWeight.Bold)
+                Text(if (isRegister) "Create an account to keep your MINDFUL settings and activity data connected." else "Sign in to access your MINDFUL account.", color = Muted, fontSize = 12.sp, lineHeight = 18.sp)
+                if (isRegister) {
+                    OutlinedTextField(value = username, onValueChange = { username = it }, label = { Text("Username") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = email, onValueChange = { email = it }, label = { Text("Email address") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                } else {
+                    OutlinedTextField(value = identifier, onValueChange = { identifier = it }, label = { Text("Username or email") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                }
+                OutlinedTextField(value = password, onValueChange = { password = it }, label = { Text("Password") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                Button(onClick = {
+                    busy = true; message = ""
+                    val payload = JSONObject()
+                    if (isRegister) {
+                        payload.put("username", username.trim())
+                        payload.put("email", email.trim())
+                    } else payload.put("identifier", identifier.trim())
+                    payload.put("password", password)
+                    Thread {
+                        val result = mindfulRequest("POST", if (isRegister) "/api/register" else "/api/login", payload.toString())
+                        Handler(Looper.getMainLooper()).post {
+                            busy = false
+                            if (result.first in 200..299) {
+                                val data = JSONObject(result.second)
+                                val newToken = data.optString("token")
+                                val user = data.optJSONObject("user")
+                                prefs.edit().putString("token", newToken).apply()
+                                token = newToken
+                                accountName = user?.optString("username").orEmpty()
+                                accountEmail = user?.optString("email").orEmpty()
+                                checkedSession = true
+                                password = ""
+                                message = if (isRegister) "Account created successfully." else "Welcome back."
+                            } else {
+                                message = try { JSONObject(result.second).optString("error", "Something went wrong.") } catch (_: Exception) { "Could not connect. Please try again." }
+                            }
+                        }
+                    }.start()
+                }, enabled = !busy, modifier = Modifier.fillMaxWidth().height(50.dp), shape = RoundedCornerShape(15.dp), colors = ButtonDefaults.buttonColors(containerColor = Leaf)) {
+                    Text(if (busy) "Please wait…" else if (isRegister) "Create account" else "Sign in", fontWeight = FontWeight.Bold)
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
+                    Text(if (isRegister) "Already have an account?  " else "New to MINDFUL?  ", color = Muted, fontSize = 12.sp)
+                    Text(if (isRegister) "Sign in" else "Create account", color = Leaf, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.clickable { isRegister = !isRegister; message = "" })
+                }
+            }
+            if (message.isNotBlank()) Text(message, color = if (message.contains("success") || message.contains("Welcome")) Leaf else Muted, fontSize = 12.sp)
+            InfoTile("Your privacy matters", "Separate accounts", "Each account has its own private records. Never share your password with anyone.")
+            Text("Password recovery by email is not active yet. We will add verified email recovery before relying on it.", color = Muted, fontSize = 11.sp, lineHeight = 16.sp)
         }
-        InfoTile("Privacy", "Private by design", "Your screen-time totals are read on your phone. No account is required.")
-        InfoTile("About MINDFUL", "Make room for life.", "A calmer relationship with your attention, one day at a time.")
-        Text("Version 0.2 · Early access", color = Muted, fontSize = 11.sp)
+        if (busy && token.isNotBlank() && accountName.isBlank()) Text("Checking your secure session…", color = Muted, fontSize = 12.sp)
+        Text("MINDFUL CLOUD  ·  Secure connection", color = Muted, fontSize = 10.sp)
+    }
+}
+
+private fun mindfulRequest(method: String, path: String, payload: String? = null, token: String? = null): Pair<Int, String> {
+    return try {
+        val connection = (URL("https://mindful-api.mahehassan69.workers.dev$path").openConnection() as HttpURLConnection).apply {
+            requestMethod = method
+            connectTimeout = 15000
+            readTimeout = 15000
+            setRequestProperty("Accept", "application/json")
+            if (payload != null) {
+                doOutput = true
+                setRequestProperty("Content-Type", "application/json; charset=utf-8")
+            }
+            if (!token.isNullOrBlank()) setRequestProperty("Authorization", "Bearer $token")
+        }
+        if (payload != null) connection.outputStream.use { it.write(payload.toByteArray(Charsets.UTF_8)) }
+        val code = connection.responseCode
+        val stream = if (code in 200..299) connection.inputStream else connection.errorStream
+        val response = stream?.bufferedReader()?.use { it.readText() } ?: ""
+        connection.disconnect()
+        code to response
+    } catch (e: Exception) {
+        0 to (e.message ?: "Network error")
     }
 }
 
