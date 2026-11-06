@@ -9,6 +9,7 @@ import android.net.VpnService
 import android.os.Bundle
 import android.os.Process
 import android.provider.Settings
+import android.widget.ImageView
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.animation.animateColorAsState
@@ -57,6 +58,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
 import com.mindful.app.ui.theme.MINDFULTheme
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -77,7 +79,7 @@ private val SocialPackages = setOf(
     "com.reddit.frontpage", "com.threads"
 )
 
-private data class AppUsage(val label: String, val minutes: Long)
+private data class AppUsage(val packageName: String, val label: String, val minutes: Long)
 private data class DayUsage(val label: String, val minutes: Long)
 
 class MainActivity : ComponentActivity() {
@@ -254,7 +256,7 @@ class MainActivity : ComponentActivity() {
             val minutes = (todayStats[app.packageName]?.totalTimeInForeground ?: 0L) / 60_000L
             if (minutes > 0L) {
                 val label = packageManager.getApplicationLabel(app).toString()
-                AppUsage(label, minutes)
+                AppUsage(app.packageName, label, minutes)
             } else null
         }.sortedByDescending { it.minutes }
         trackedMinutes = appUsage.sumOf { it.minutes }
@@ -533,17 +535,27 @@ private fun InsightsScreen(
             } else if (appUsage.isEmpty()) {
                 Text("No app usage recorded today yet.", color = Muted, fontSize = 12.sp)
             } else {
-                val maxMinutes = appUsage.maxOf { it.minutes }.coerceAtLeast(1)
-                appUsage.forEach { app ->
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text(app.label, color = Ink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                            Text(formatDuration(app.minutes), color = Leaf, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                appUsage.forEachIndexed { index, app ->
+                    Row(Modifier.fillMaxWidth().padding(vertical = 7.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(13.dp)) {
+                        AndroidView(
+                            factory = { context -> ImageView(context).apply {
+                                scaleType = ImageView.ScaleType.FIT_CENTER
+                                try { setImageDrawable(context.packageManager.getApplicationIcon(app.packageName)) }
+                                catch (_: Exception) { setImageResource(android.R.drawable.sym_def_app_icon) }
+                            } },
+                            update = { view ->
+                                try { view.setImageDrawable(view.context.packageManager.getApplicationIcon(app.packageName)) }
+                                catch (_: Exception) { view.setImageResource(android.R.drawable.sym_def_app_icon) }
+                            },
+                            modifier = Modifier.size(43.dp).clip(RoundedCornerShape(11.dp))
+                        )
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Text(app.label, color = Ink, fontSize = 15.sp, fontWeight = FontWeight.Medium, maxLines = 1)
+                            Text(formatDuration(app.minutes), color = Muted, fontSize = 13.sp)
                         }
-                        Box(Modifier.fillMaxWidth().height(9.dp).clip(RoundedCornerShape(20.dp)).background(Color(0xFF38383A))) {
-                            Box(Modifier.fillMaxWidth(app.minutes.toFloat() / maxMinutes).height(9.dp).clip(RoundedCornerShape(20.dp)).background(Brush.horizontalGradient(listOf(Leaf, Color(0xFF30D158)))))
-                        }
+                        Text("›", color = Muted, fontSize = 25.sp, fontWeight = FontWeight.Light)
                     }
+                    if (index != appUsage.lastIndex) Box(Modifier.fillMaxWidth().padding(start = 56.dp).height(1.dp).background(Color(0xFF303034)))
                 }
             }
         }
