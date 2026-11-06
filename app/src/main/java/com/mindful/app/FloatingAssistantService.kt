@@ -13,24 +13,34 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.WindowManager
 import android.view.WindowManager.LayoutParams
+import android.widget.LinearLayout
 import android.widget.TextView
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import java.util.Calendar
+import kotlin.math.abs
 
 class FloatingAssistantService : Service() {
     private val handler = Handler(Looper.getMainLooper())
     private var windowManager: WindowManager? = null
-    private var bubble: TextView? = null
+    private var bubble: LinearLayout? = null
+    private var counter: TextView? = null
     private var expanded = false
+    private var layoutParams: LayoutParams? = null
+    private var downX = 0f
+    private var downY = 0f
+    private var startX = 0
+    private var startY = 0
+    private var dragged = false
 
     private val refreshTask = object : Runnable {
         override fun run() {
             updateCounter()
-            handler.postDelayed(this, 60_000L)
+            handler.postDelayed(this, 15_000L)
         }
     }
 
@@ -39,7 +49,7 @@ class FloatingAssistantService : Service() {
         startAsForeground()
         showBubble()
         updateCounter()
-        handler.postDelayed(refreshTask, 60_000L)
+        handler.postDelayed(refreshTask, 15_000L)
     }
 
     private fun startAsForeground() {
@@ -47,60 +57,91 @@ class FloatingAssistantService : Service() {
         if (Build.VERSION.SDK_INT >= 26) {
             manager.createNotificationChannel(NotificationChannel("mindful_overlay", "MINDFUL floating assistant", NotificationManager.IMPORTANCE_LOW))
         }
-        val notification = if (Build.VERSION.SDK_INT >= 26) {
-            Notification.Builder(this, "mindful_overlay")
-        } else {
-            @Suppress("DEPRECATION")
-            Notification.Builder(this)
+        val notification = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this, "mindful_overlay") else {
+            @Suppress("DEPRECATION") Notification.Builder(this)
         }.setSmallIcon(android.R.drawable.ic_menu_view)
             .setContentTitle("MINDFUL assistant is active")
-            .setContentText("Your social screen-time counter is available on top of other apps.")
-            .setOngoing(true)
-            .build()
-        if (Build.VERSION.SDK_INT >= 34) {
-            startForeground(553, notification, android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
-        } else {
-            startForeground(553, notification)
-        }
+            .setContentText("Your daily social-app usage is shown in the floating assistant.")
+            .setOngoing(true).build()
+        if (Build.VERSION.SDK_INT >= 34) startForeground(553, notification, android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+        else startForeground(553, notification)
     }
 
     private fun showBubble() {
-        if (!android.provider.Settings.canDrawOverlays(this)) {
-            stopSelf()
-            return
-        }
+        if (!android.provider.Settings.canDrawOverlays(this)) { stopSelf(); return }
         windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
-        bubble = TextView(this).apply {
-            text = "🧠  --:--"
+        val density = resources.displayMetrics.density
+        fun dp(value: Int) = (value * density).toInt()
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(11), dp(8), dp(13), dp(8))
+            background = GradientDrawable().apply {
+                setColor(Color.argb(246, 9, 31, 24))
+                cornerRadius = dp(30).toFloat()
+                setStroke(dp(1), Color.rgb(89, 205, 151))
+            }
+            elevation = dp(10).toFloat()
+        }
+        val brain = TextView(this).apply {
+            text = "🧠"
+            textSize = 19f
+            setPadding(0, 0, dp(7), 0)
+        }
+        val value = TextView(this).apply {
+            text = "--:--"
             textSize = 13f
             setTextColor(Color.WHITE)
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-            setPadding(16, 11, 16, 11)
-            background = GradientDrawable().apply {
-                setColor(Color.argb(238, 19, 42, 34))
-                cornerRadius = 60f
-                setStroke(2, Color.rgb(89, 205, 151))
-            }
-            elevation = 12f
-            setOnClickListener {
-                expanded = !expanded
-                updateCounter()
-            }
         }
+        root.addView(brain)
+        root.addView(value)
+        bubble = root
+        counter = value
+
         @Suppress("DEPRECATION") val legacyType = LayoutParams.TYPE_PHONE
         val type = if (Build.VERSION.SDK_INT >= 26) LayoutParams.TYPE_APPLICATION_OVERLAY else legacyType
+        val prefs = getSharedPreferences("mindful_overlay", MODE_PRIVATE)
         val params = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, type,
             LayoutParams.FLAG_NOT_FOCUSABLE or LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT).apply {
-            gravity = Gravity.TOP or Gravity.END
-            x = 18
-            y = 150
+            gravity = Gravity.TOP or Gravity.START
+            x = prefs.getInt("bubble_x", dp(18)).coerceAtLeast(0)
+            y = prefs.getInt("bubble_y", dp(260)).coerceAtLeast(dp(40))
         }
-        try {
-            windowManager?.addView(bubble, params)
-        } catch (_: Exception) {
-            stopSelf()
+        layoutParams = params
+        root.setOnTouchListener { _, event ->
+            when (event.action) {
+                MotionEvent.ACTION_DOWN -> {
+                    downX = event.rawX; downY = event.rawY
+                    startX = params.x; startY = params.y
+                    dragged = false
+                    true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val dx = (event.rawX - downX).toInt()
+                    val dy = (event.rawY - downY).toInt()
+                    if (abs(dx) > dp(5) || abs(dy) > dp(5)) dragged = true
+                    if (dragged) {
+                        params.x = (startX + dx).coerceAtLeast(0)
+                        params.y = (startY + dy).coerceAtLeast(dp(30))
+                        try { windowManager?.updateViewLayout(root, params) } catch (_: Exception) {}
+                    }
+                    true
+                }
+                MotionEvent.ACTION_UP -> {
+                    if (dragged) {
+                        prefs.edit().putInt("bubble_x", params.x).putInt("bubble_y", params.y).apply()
+                    } else {
+                        expanded = !expanded
+                        updateCounter()
+                    }
+                    true
+                }
+                else -> true
+            }
         }
+        try { windowManager?.addView(root, params) } catch (_: Exception) { stopSelf() }
     }
 
     private fun updateCounter() {
@@ -117,17 +158,16 @@ class FloatingAssistantService : Service() {
         )
         val minutes = stats.filterKeys { it in socialPackages }.values.sumOf { it.totalTimeInForeground } / 60_000L
         val label = String.format("%dh %02dm", minutes / 60, minutes % 60)
-        bubble?.text = if (expanded) "🧠  MINDFUL  •  $label today  •  tap to collapse" else "🧠  $label"
+        counter?.text = if (expanded) "$label today" else label
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int = START_STICKY
 
     override fun onDestroy() {
         handler.removeCallbacks(refreshTask)
-        try {
-            bubble?.let { windowManager?.removeView(it) }
-        } catch (_: Exception) { }
+        try { bubble?.let { windowManager?.removeView(it) } } catch (_: Exception) {}
         bubble = null
+        counter = null
         super.onDestroy()
     }
 
