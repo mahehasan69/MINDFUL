@@ -45,6 +45,17 @@
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="User-started timed focus session with persistent countdown notification" />
         </service>
+        <service
+            android:name=".FocusBlockAccessibilityService"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/mindful_accessibility_service" />
+        </service>
         <activity
             android:name=".MainActivity"
             android:exported="true"
