@@ -26,7 +26,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 class AdultContentVpnService : VpnService() {
     private var tunnel: ParcelFileDescriptor? = null
     private val running = AtomicBoolean(false)
-    private val executor = Executors.newSingleThreadExecutor()
+    private val executor = Executors.newCachedThreadPool()
     @Volatile private var blockedDomains: Set<String> = starterDomains
 
     override fun onCreate() {
