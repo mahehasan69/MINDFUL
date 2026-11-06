@@ -18,6 +18,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -721,7 +722,7 @@ private fun InsightsScreen(
                 hourlyUsage.forEachIndexed { index, hour ->
                     Column(Modifier.weight(1f).fillMaxSize(), verticalArrangement = Arrangement.Bottom, horizontalAlignment = Alignment.CenterHorizontally) {
                         Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.BottomCenter) {
-                            Box(Modifier.fillMaxWidth(0.72f).height((78f * hour.minutes.toFloat() / peak).coerceAtLeast(if (hour.minutes > 0) 3f else 1f).dp).clip(RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp)).background(if (hour.minutes > 0) Brush.verticalGradient(listOf(Mint, Leaf)) else Brush.verticalGradient(listOf(Color(0xFF303034), Color(0xFF303034))))
+                            Box(Modifier.fillMaxWidth(0.72f).height((78f * hour.minutes.toFloat() / peak).coerceAtLeast(if (hour.minutes > 0) 3f else 1f).dp).clip(RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp)).background(if (hour.minutes > 0) Brush.verticalGradient(listOf(Mint, Leaf)) else Brush.verticalGradient(listOf(Color(0xFF303034), Color(0xFF303034)))))
                         }
                         if (index % 4 == 0) Text(hour.label, color = Muted, fontSize = 8.sp)
                     }
@@ -751,7 +752,7 @@ private fun InsightsScreen(
                 reportData.forEachIndexed { index, point ->
                     Column(Modifier.weight(1f).fillMaxSize(), verticalArrangement = Arrangement.Bottom, horizontalAlignment = Alignment.CenterHorizontally) {
                         Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.BottomCenter) {
-                            Box(Modifier.fillMaxWidth(0.78f).height((70f * point.minutes.toFloat() / reportPeak).coerceAtLeast(if (point.minutes > 0) 3f else 1f).dp).clip(RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp)).background(Brush.verticalGradient(listOf(Color(0xFF30D158), Color(0xFF0A84FF))))
+                            Box(Modifier.fillMaxWidth(0.78f).height((70f * point.minutes.toFloat() / reportPeak).coerceAtLeast(if (point.minutes > 0) 3f else 1f).dp).clip(RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp)).background(Brush.verticalGradient(listOf(Color(0xFF30D158), Color(0xFF0A84FF)))))
                         }
                         if (reportPeriod != "Month" || index % 3 == 0 || index == reportData.lastIndex) Text(point.label, color = Muted, fontSize = 8.sp)
                     }
