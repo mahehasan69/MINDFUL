@@ -236,6 +236,8 @@ class MainActivity : ComponentActivity() {
 private fun MindfulApp(
     hasUsageAccess: Boolean,
     trackedMinutes: Long,
+    appUsage: List<AppUsage>,
+    weeklyUsage: List<DayUsage>,
     goalMinutes: Int,
     onEnableAccess: () -> Unit,
     onRefresh: () -> Unit,
