@@ -82,6 +82,7 @@ class MainActivity : ComponentActivity() {
     private var overlayEnabled by mutableStateOf(false)
     private var adultProtectionActive by mutableStateOf(false)
     private var focusEndTime by mutableStateOf(0L)
+    private var focusBlockingReady by mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -89,6 +90,7 @@ class MainActivity : ComponentActivity() {
         refreshOverlayState()
         refreshAdultProtectionState()
         refreshFocusState()
+        refreshFocusBlockingState()
         setContent {
             MINDFULTheme {
                 Surface(Modifier.fillMaxSize(), color = CanvasColor) {
@@ -108,6 +110,8 @@ class MainActivity : ComponentActivity() {
                         onEnableOverlay = { enableOverlay() },
                         onDisableOverlay = { disableOverlay() },
                         focusEndTime = focusEndTime,
+                        focusBlockingReady = focusBlockingReady,
+                        onEnableFocusBlocking = { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) },
                         onStartFocus = { startFocusSession(it) },
                         onStopFocus = { stopFocusSession() }
                     )
@@ -123,6 +127,13 @@ class MainActivity : ComponentActivity() {
         refreshOverlayState()
         refreshAdultProtectionState()
         refreshFocusState()
+        refreshFocusBlockingState()
+    }
+
+    private fun refreshFocusBlockingState() {
+        val expected = android.content.ComponentName(this, FocusBlockAccessibilityService::class.java).flattenToString()
+        val enabled = Settings.Secure.getString(contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES).orEmpty()
+        focusBlockingReady = enabled.split(String.fromCharCode(58)).any { it.equals(expected, ignoreCase = true) }
     }
 
     private fun refreshFocusState() {
@@ -333,6 +344,8 @@ private fun MindfulApp(
     onEnableOverlay: () -> Unit,
     onDisableOverlay: () -> Unit,
     focusEndTime: Long,
+    focusBlockingReady: Boolean,
+    onEnableFocusBlocking: () -> Unit,
     onStartFocus: (Int) -> Unit,
     onStopFocus: () -> Unit
 ) {
@@ -342,7 +355,7 @@ private fun MindfulApp(
             when (selectedTab) {
                 "Today" -> HomeScreen(hasUsageAccess, trackedMinutes, goalMinutes, onEnableAccess, onRefresh, onGoalChange, overlayAllowed, overlayEnabled, adultProtectionActive, onEnableAdultProtection, onEnableOverlay, onDisableOverlay)
                 "Trends" -> InsightsScreen(hasUsageAccess, trackedMinutes, appUsage, weeklyUsage, goalMinutes, onEnableAccess)
-                "Focus" -> FocusScreen(goalMinutes, onGoalChange, focusEndTime, onStartFocus, onStopFocus)
+                "Focus" -> FocusScreen(goalMinutes, onGoalChange, focusEndTime, focusBlockingReady, onEnableFocusBlocking, onStartFocus, onStopFocus)
                 else -> AccountScreen(hasUsageAccess, onEnableAccess, onRefresh)
             }
         }
@@ -551,6 +564,8 @@ private fun FocusScreen(
     goalMinutes: Int,
     onGoalChange: (Int) -> Unit,
     focusEndTime: Long,
+    focusBlockingReady: Boolean,
+    onEnableFocusBlocking: () -> Unit,
     onStartFocus: (Int) -> Unit,
     onStopFocus: () -> Unit
 ) {
@@ -580,6 +595,22 @@ private fun FocusScreen(
                 }
             } else {
                 Text("No session running", color = Color(0xFF9BB9AA), fontSize = 11.sp)
+            }
+        }
+        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(Color.White).padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("DISTRACTION BLOCKER", color = Leaf, fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+            Text("Facebook · TikTok · Instagram", color = Ink, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+            Text(
+                if (focusBlockingReady) "App blocking is ready. During an active focus session, opening any of these apps sends you back to your home screen."
+                else "Enable MINDFUL in Android Accessibility settings. Then these three apps will be blocked only while a focus session is running.",
+                color = Muted, fontSize = 11.sp, lineHeight = 16.sp
+            )
+            if (!focusBlockingReady) {
+                Button(onClick = onEnableFocusBlocking, modifier = Modifier.fillMaxWidth().height(48.dp), colors = ButtonDefaults.buttonColors(containerColor = Leaf)) {
+                    Text("Enable app blocking")
+                }
+            } else {
+                Text("✓ ACCESSIBILITY CONNECTED", color = Leaf, fontSize = 10.sp, fontWeight = FontWeight.Bold)
             }
         }
         Text("Choose your session", color = Ink, fontSize = 18.sp, fontWeight = FontWeight.Bold)
