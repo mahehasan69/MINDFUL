@@ -5,6 +5,7 @@ import android.app.usage.UsageStatsManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.net.VpnService
 import android.os.Bundle
 import android.os.Process
 import android.provider.Settings
@@ -77,11 +78,13 @@ class MainActivity : ComponentActivity() {
     private var goalMinutes by mutableStateOf(180)
     private var overlayAllowed by mutableStateOf(false)
     private var overlayEnabled by mutableStateOf(false)
+    private var adultProtectionActive by mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         refreshUsage()
         refreshOverlayState()
+        refreshAdultProtectionState()
         setContent {
             MINDFULTheme {
                 Surface(Modifier.fillMaxSize(), color = CanvasColor) {
@@ -96,6 +99,8 @@ class MainActivity : ComponentActivity() {
                         onGoalChange = { goalMinutes = it },
                         overlayAllowed = overlayAllowed,
                         overlayEnabled = overlayEnabled,
+                        adultProtectionActive = adultProtectionActive,
+                        onEnableAdultProtection = { requestAdultProtection() },
                         onEnableOverlay = { enableOverlay() },
                         onDisableOverlay = { disableOverlay() }
                     )
@@ -108,6 +113,36 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         refreshUsage()
         refreshOverlayState()
+        refreshAdultProtectionState()
+    }
+
+    private fun refreshAdultProtectionState() {
+        adultProtectionActive = AdultContentVpnService.active
+    }
+
+    private fun requestAdultProtection() {
+        val prepareIntent = VpnService.prepare(this)
+        if (prepareIntent != null) {
+            @Suppress("DEPRECATION")
+            startActivityForResult(prepareIntent, REQUEST_ADULT_VPN)
+        } else {
+            startAdultProtectionService()
+        }
+    }
+
+    private fun startAdultProtectionService() {
+        val intent = Intent(this, AdultContentVpnService::class.java)
+        if (android.os.Build.VERSION.SDK_INT >= 26) startForegroundService(intent) else startService(intent)
+        adultProtectionActive = true
+    }
+
+    @Deprecated("Deprecated in Android API; retained for VPN consent result")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == REQUEST_ADULT_VPN) {
+            if (resultCode == RESULT_OK) startAdultProtectionService()
+            refreshAdultProtectionState()
+        }
     }
 
     private fun refreshOverlayState() {
@@ -225,6 +260,8 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    companion object { private const val REQUEST_ADULT_VPN = 701 }
+
     private fun checkUsageAccess(): Boolean {
         val appOps = getSystemService(Context.APP_OPS_SERVICE) as AppOpsManager
         @Suppress("DEPRECATION")
@@ -244,6 +281,8 @@ private fun MindfulApp(
     onGoalChange: (Int) -> Unit,
     overlayAllowed: Boolean,
     overlayEnabled: Boolean,
+    adultProtectionActive: Boolean,
+    onEnableAdultProtection: () -> Unit,
     onEnableOverlay: () -> Unit,
     onDisableOverlay: () -> Unit
 ) {
@@ -251,7 +290,7 @@ private fun MindfulApp(
     Column(Modifier.fillMaxSize().background(CanvasColor)) {
         Box(Modifier.weight(1f)) {
             when (selectedTab) {
-                "Today" -> HomeScreen(hasUsageAccess, trackedMinutes, goalMinutes, onEnableAccess, onRefresh, onGoalChange, overlayAllowed, overlayEnabled, onEnableOverlay, onDisableOverlay)
+                "Today" -> HomeScreen(hasUsageAccess, trackedMinutes, goalMinutes, onEnableAccess, onRefresh, onGoalChange, overlayAllowed, overlayEnabled, adultProtectionActive, onEnableAdultProtection, onEnableOverlay, onDisableOverlay)
                 "Trends" -> InsightsScreen(hasUsageAccess, trackedMinutes, appUsage, weeklyUsage, goalMinutes, onEnableAccess)
                 "Focus" -> FocusScreen(goalMinutes, onGoalChange)
                 else -> AccountScreen(hasUsageAccess, onEnableAccess, onRefresh)
@@ -271,6 +310,8 @@ private fun HomeScreen(
     onGoalChange: (Int) -> Unit,
     overlayAllowed: Boolean,
     overlayEnabled: Boolean,
+    adultProtectionActive: Boolean,
+    onEnableAdultProtection: () -> Unit,
     onEnableOverlay: () -> Unit,
     onDisableOverlay: () -> Unit
 ) {
@@ -349,6 +390,15 @@ private fun HomeScreen(
                 Text(if (hasUsageAccess) formatDuration(remaining) else "—", color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.SemiBold)
                 Text("until your goal", color = soft, fontSize = 10.sp)
             }
+        }
+        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(23.dp)).background(Color(0xFF102820)).border(1.dp, Color(0xFF55A982), RoundedCornerShape(23.dp)).padding(17.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("ADULT CONTENT PROTECTION", color = Mint, fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp)
+            Text("Block known adult domains across apps using private DNS filtering.", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+            Text(if (adultProtectionActive) "VPN permission granted · filtering service running" else "Not active · one-time Android VPN approval required", color = Color(0xFF9BB9AA), fontSize = 11.sp)
+            Button(onClick = onEnableAdultProtection, enabled = !adultProtectionActive, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = Mint, contentColor = Color(0xFF061712), disabledContainerColor = Color(0xFF315849), disabledContentColor = Color.White)) {
+                Text(if (adultProtectionActive) "Protection is active" else "Enable adult protection", fontWeight = FontWeight.Bold)
+            }
+            Text("DNS filtering covers known domains; it cannot guarantee removal of explicit posts inside every social-media feed.", color = Color(0xFF9BB9AA), fontSize = 10.sp, lineHeight = 15.sp)
         }
         Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(23.dp)).background(Color(0xFF102820)).border(1.dp, Color(0xFF315849), RoundedCornerShape(23.dp)).padding(17.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("FLOATING MINDFUL ASSISTANT", color = Mint, fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp)
