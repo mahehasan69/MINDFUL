@@ -283,6 +283,17 @@ class MainActivity : ComponentActivity() {
         }.timeInMillis
         val manager = getSystemService(Context.USAGE_STATS_SERVICE) as UsageStatsManager
         val todayStats = manager.queryAndAggregateUsageStats(todayStart, now)
+        val openCounts = mutableMapOf<String, Int>()
+        val launchEvents = manager.queryEvents(todayStart, now)
+        val launchEvent = android.app.usage.UsageEvents.Event()
+        while (launchEvents.hasNextEvent()) {
+            launchEvents.getNextEvent(launchEvent)
+            if (launchEvent.eventType == android.app.usage.UsageEvents.Event.ACTIVITY_RESUMED ||
+                launchEvent.eventType == android.app.usage.UsageEvents.Event.MOVE_TO_FOREGROUND) {
+                val pkg = launchEvent.packageName
+                if (pkg != packageName) openCounts[pkg] = (openCounts[pkg] ?: 0) + 1
+            }
+        }
         val launchableApps = packageManager.getInstalledApplications(0)
             .filter { it.packageName != packageName && packageManager.getLaunchIntentForPackage(it.packageName) != null }
         appUsage = launchableApps.mapNotNull { app ->
@@ -298,7 +309,7 @@ class MainActivity : ComponentActivity() {
                     android.content.pm.ApplicationInfo.CATEGORY_PRODUCTIVITY -> "Productivity"
                     else -> categoryFallback(app.packageName, label)
                 }
-                AppUsage(app.packageName, label, minutes, todayStats[app.packageName]?.launchCount ?: 0, category)
+                AppUsage(app.packageName, label, minutes, openCounts[app.packageName] ?: 0, category)
             } else null
         }.sortedByDescending { it.minutes }
         trackedMinutes = appUsage.sumOf { it.minutes }
