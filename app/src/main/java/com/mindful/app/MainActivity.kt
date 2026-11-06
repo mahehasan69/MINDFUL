@@ -11,6 +11,13 @@ import android.os.Process
 import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -46,6 +53,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -379,6 +387,11 @@ private fun HomeScreen(
     val dark = Color(0xFF000000)
     val panel = Color(0xFF1C1C1E)
     val soft = Color(0xFF98989D)
+    val motion = rememberInfiniteTransition(label = "mindful_home_motion")
+    val gemFloat by motion.animateFloat(-7f, 7f, infiniteRepeatable(tween(2600), repeatMode = RepeatMode.Reverse), label = "gem_float")
+    val gemTilt by motion.animateFloat(-3f, 3f, infiniteRepeatable(tween(3400), repeatMode = RepeatMode.Reverse), label = "gem_tilt")
+    val glowPulse by motion.animateFloat(0.78f, 1.12f, infiniteRepeatable(tween(2200), repeatMode = RepeatMode.Reverse), label = "gem_glow")
+    val animatedProgress by animateFloatAsState(progress, animationSpec = tween(900), label = "goal_progress")
     Column(
         Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF000000), dark))).verticalScroll(rememberScrollState()).padding(horizontal = 21.dp, vertical = 17.dp),
         verticalArrangement = Arrangement.spacedBy(19.dp)
@@ -401,10 +414,10 @@ private fun HomeScreen(
             verticalArrangement = Arrangement.spacedBy(7.dp)
         ) {
             Text("YOUR ATTENTION, IN BALANCE", color = Color(0xFF98989D), fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.8.sp)
-            Canvas(Modifier.fillMaxWidth().height(174.dp)) {
+            Canvas(Modifier.fillMaxWidth().height(174.dp).graphicsLayer { translationY = gemFloat; rotationZ = gemTilt }) {
                 val cx = size.width / 2f
                 val cy = size.height * 0.51f
-                drawCircle(Brush.radialGradient(listOf(Color(0x6648D6A0), Color.Transparent), center = androidx.compose.ui.geometry.Offset(cx, cy), radius = 118f), radius = 118f, center = androidx.compose.ui.geometry.Offset(cx, cy))
+                drawCircle(Brush.radialGradient(listOf(Color(0x6648D6A0), Color.Transparent), center = androidx.compose.ui.geometry.Offset(cx, cy), radius = 118f * glowPulse), radius = 118f * glowPulse, center = androidx.compose.ui.geometry.Offset(cx, cy))
                 val top = androidx.compose.ui.geometry.Offset(cx, cy - 68f)
                 val left = androidx.compose.ui.geometry.Offset(cx - 45f, cy - 7f)
                 val right = androidx.compose.ui.geometry.Offset(cx + 45f, cy - 7f)
@@ -440,7 +453,7 @@ private fun HomeScreen(
             }
             Column(Modifier.weight(1f).clip(RoundedCornerShape(20.dp)).background(panel).border(1.dp, Color(0xFF38383A), RoundedCornerShape(20.dp)).padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                 Text("FOCUS METER", color = soft, fontSize = 8.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp)
-                Text(if (hasUsageAccess) "${(progress * 100).toInt()}%" else "—", color = Mint, fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
+                Text(if (hasUsageAccess) "${(animatedProgress * 100).toInt()}%" else "—", color = Mint, fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
                 Text(if (hasUsageAccess) "of daily limit used" else "Connect to calculate", color = soft, fontSize = 10.sp)
             }
             Column(Modifier.weight(1f).clip(RoundedCornerShape(20.dp)).background(panel).border(1.dp, Color(0xFF38383A), RoundedCornerShape(20.dp)).padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
@@ -698,13 +711,15 @@ private fun BottomNavigation(selectedTab: String, onSelect: (String) -> Unit) {
     ) {
         tabs.forEach { (label, symbol) ->
             val selected = selectedTab == label
+            val tabBackground by animateColorAsState(if (selected) Color(0xFF2C2C2E) else Color.Transparent, tween(220), label = "tab_background")
+            val tabTint by animateColorAsState(if (selected) Mint else Color(0xFF98989D), tween(220), label = "tab_tint")
             Column(
-                Modifier.weight(1f).clip(RoundedCornerShape(16.dp)).background(if (selected) Color(0xFF2C2C2E) else Color.Transparent)
+                Modifier.weight(1f).clip(RoundedCornerShape(16.dp)).background(tabBackground)
                     .clickable { onSelect(label) }.padding(vertical = 7.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(2.dp)
             ) {
-                Text(symbol, color = if (selected) Mint else Color(0xFF98989D), fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                Text(symbol, color = tabTint, fontSize = 20.sp, fontWeight = FontWeight.Bold)
                 Text(label, color = if (selected) Mint else Color(0xFF98989D), fontSize = 9.sp, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium)
             }
         }
