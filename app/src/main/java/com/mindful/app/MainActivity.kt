@@ -81,8 +81,20 @@ private val SocialPackages = setOf(
     "com.reddit.frontpage", "com.threads"
 )
 
-private data class AppUsage(val packageName: String, val label: String, val minutes: Long)
+private data class AppUsage(val packageName: String, val label: String, val minutes: Long, val opens: Int, val category: String)
 private data class DayUsage(val label: String, val minutes: Long)
+private data class HourUsage(val label: String, val minutes: Long)
+
+private fun categoryFallback(pkg: String, label: String): String {
+    val value = (pkg + " " + label).lowercase(Locale.ROOT)
+    return when {
+        listOf("facebook", "instagram", "tiktok", "telegram", "whatsapp", "snapchat", "reddit", "threads").any { value.contains(it) } -> "Social"
+        listOf("game", "clash", "pubg", "free fire", "roblox", "minecraft").any { value.contains(it) } -> "Games"
+        listOf("youtube", "netflix", "spotify", "music", "video").any { value.contains(it) } -> "Entertainment"
+        listOf("class", "school", "learn", "duolingo", "coursera", "study").any { value.contains(it) } -> "Education"
+        else -> "Other"
+    }
+}
 
 private fun appAccent(packageName: String): Color = when (packageName) {
     "com.google.android.youtube" -> Color(0xFFFF453A)
@@ -102,6 +114,8 @@ class MainActivity : ComponentActivity() {
     private var trackedMinutes by mutableStateOf(0L)
     private var appUsage by mutableStateOf<List<AppUsage>>(emptyList())
     private var weeklyUsage by mutableStateOf<List<DayUsage>>(emptyList())
+    private var monthlyUsage by mutableStateOf<List<DayUsage>>(emptyList())
+    private var hourlyUsage by mutableStateOf<List<HourUsage>>(emptyList())
     private var goalMinutes by mutableStateOf(180)
     private var overlayAllowed by mutableStateOf(false)
     private var overlayEnabled by mutableStateOf(false)
@@ -124,6 +138,8 @@ class MainActivity : ComponentActivity() {
                         trackedMinutes = trackedMinutes,
                         appUsage = appUsage,
                         weeklyUsage = weeklyUsage,
+                        monthlyUsage = monthlyUsage,
+                        hourlyUsage = hourlyUsage,
                         goalMinutes = goalMinutes,
                         onEnableAccess = { startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)) },
                         onRefresh = { refreshUsage() },
@@ -256,6 +272,8 @@ class MainActivity : ComponentActivity() {
             trackedMinutes = 0L
             appUsage = emptyList()
             weeklyUsage = emptyList()
+            monthlyUsage = emptyList()
+            hourlyUsage = emptyList()
             return
         }
         val now = System.currentTimeMillis()
@@ -271,10 +289,75 @@ class MainActivity : ComponentActivity() {
             val minutes = (todayStats[app.packageName]?.totalTimeInForeground ?: 0L) / 60_000L
             if (minutes > 0L) {
                 val label = packageManager.getApplicationLabel(app).toString()
-                AppUsage(app.packageName, label, minutes)
+                val category = when (app.category) {
+                    android.content.pm.ApplicationInfo.CATEGORY_GAME -> "Games"
+                    android.content.pm.ApplicationInfo.CATEGORY_AUDIO,
+                    android.content.pm.ApplicationInfo.CATEGORY_VIDEO,
+                    android.content.pm.ApplicationInfo.CATEGORY_IMAGE -> "Entertainment"
+                    android.content.pm.ApplicationInfo.CATEGORY_SOCIAL -> "Social"
+                    android.content.pm.ApplicationInfo.CATEGORY_PRODUCTIVITY -> "Productivity"
+                    else -> categoryFallback(app.packageName, label)
+                }
+                AppUsage(app.packageName, label, minutes, todayStats[app.packageName]?.launchCount ?: 0, category)
             } else null
         }.sortedByDescending { it.minutes }
         trackedMinutes = appUsage.sumOf { it.minutes }
+
+        val monthStart = Calendar.getInstance().apply {
+            set(Calendar.DAY_OF_MONTH, 1)
+            set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
+        }.timeInMillis
+        val dailyStats = manager.queryUsageStats(UsageStatsManager.INTERVAL_DAILY, monthStart, now)
+        val monthFormatter = SimpleDateFormat("d", Locale.getDefault())
+        val monthMap = linkedMapOf<String, Long>()
+        val monthDays = Calendar.getInstance().get(Calendar.DAY_OF_MONTH)
+        for (day in 1..monthDays) monthMap[day.toString()] = 0L
+        dailyStats.forEach { stat ->
+            val dayKey = monthFormatter.format(Date(stat.firstTimeStamp))
+            if (monthMap.containsKey(dayKey)) monthMap[dayKey] = (monthMap[dayKey] ?: 0L) + stat.totalTimeInForeground
+        }
+        monthlyUsage = monthMap.map { (day, millis) -> DayUsage(day, millis / 60_000L) }
+
+        val hourTotals = LongArray(24)
+        val todayEvents = manager.queryEvents(todayStart, now)
+        val todayEvent = android.app.usage.UsageEvents.Event()
+        var currentPackage: String? = null
+        var currentStart = 0L
+        fun addHourly(from: Long, to: Long) {
+            var cursor = from
+            while (cursor < to) {
+                val cal = Calendar.getInstance().apply { timeInMillis = cursor }
+                val nextHour = (cal.clone() as Calendar).apply {
+                    add(Calendar.HOUR_OF_DAY, 1)
+                    set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
+                }.timeInMillis
+                val end = minOf(to, nextHour)
+                hourTotals[cal.get(Calendar.HOUR_OF_DAY)] += end - cursor
+                cursor = end
+            }
+        }
+        while (todayEvents.hasNextEvent()) {
+            todayEvents.getNextEvent(todayEvent)
+            val type = todayEvent.eventType
+            val resumed = type == android.app.usage.UsageEvents.Event.ACTIVITY_RESUMED ||
+                type == android.app.usage.UsageEvents.Event.MOVE_TO_FOREGROUND
+            val paused = type == android.app.usage.UsageEvents.Event.ACTIVITY_PAUSED ||
+                type == android.app.usage.UsageEvents.Event.MOVE_TO_BACKGROUND
+            if (resumed) {
+                if (currentPackage != null) addHourly(currentStart, todayEvent.timeStamp)
+                currentPackage = todayEvent.packageName
+                currentStart = todayEvent.timeStamp
+            } else if (paused && currentPackage == todayEvent.packageName) {
+                addHourly(currentStart, todayEvent.timeStamp)
+                currentPackage = null
+                currentStart = 0L
+            }
+        }
+        if (currentPackage != null) addHourly(currentStart, now)
+        hourlyUsage = hourTotals.mapIndexed { hour, millis ->
+            HourUsage(String.format(Locale.getDefault(), "%02d", hour), millis / 60_000L)
+        }
 
         val weekStart = Calendar.getInstance().apply {
             set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0)
@@ -353,6 +436,8 @@ private fun MindfulApp(
     trackedMinutes: Long,
     appUsage: List<AppUsage>,
     weeklyUsage: List<DayUsage>,
+    monthlyUsage: List<DayUsage>,
+    hourlyUsage: List<HourUsage>,
     goalMinutes: Int,
     onEnableAccess: () -> Unit,
     onRefresh: () -> Unit,
@@ -374,7 +459,7 @@ private fun MindfulApp(
         Box(Modifier.weight(1f)) {
             when (selectedTab) {
                 "Today" -> HomeScreen(hasUsageAccess, trackedMinutes, goalMinutes, onEnableAccess, onRefresh, onGoalChange, overlayAllowed, overlayEnabled, adultProtectionActive, onEnableAdultProtection, onEnableOverlay, onDisableOverlay)
-                "Digital Monitor" -> InsightsScreen(hasUsageAccess, trackedMinutes, appUsage, weeklyUsage, goalMinutes, onEnableAccess)
+                "Digital Monitor" -> InsightsScreen(hasUsageAccess, trackedMinutes, appUsage, weeklyUsage, monthlyUsage, hourlyUsage, goalMinutes, onEnableAccess)
                 "Focus" -> FocusScreen(goalMinutes, onGoalChange, focusEndTime, focusBlockingReady, onEnableFocusBlocking, onStartFocus, onStopFocus)
                 else -> AccountScreen(hasUsageAccess, onEnableAccess, onRefresh)
             }
