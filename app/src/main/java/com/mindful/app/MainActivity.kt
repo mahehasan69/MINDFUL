@@ -12,7 +12,13 @@ import android.provider.Settings
 import android.widget.ImageView
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
@@ -468,11 +474,20 @@ private fun MindfulApp(
     var selectedTab by remember { mutableStateOf("Today") }
     Column(Modifier.fillMaxSize().background(CanvasColor)) {
         Box(Modifier.weight(1f)) {
-            when (selectedTab) {
-                "Today" -> HomeScreen(hasUsageAccess, trackedMinutes, goalMinutes, onEnableAccess, onRefresh, onGoalChange, overlayAllowed, overlayEnabled, adultProtectionActive, onEnableAdultProtection, onEnableOverlay, onDisableOverlay)
-                "Digital Monitor" -> InsightsScreen(hasUsageAccess, trackedMinutes, appUsage, weeklyUsage, monthlyUsage, hourlyUsage, goalMinutes, onEnableAccess)
-                "Focus" -> FocusScreen(goalMinutes, onGoalChange, focusEndTime, focusBlockingReady, onEnableFocusBlocking, onStartFocus, onStopFocus)
-                else -> AccountScreen(hasUsageAccess, onEnableAccess, onRefresh)
+            AnimatedContent(
+                targetState = selectedTab,
+                transitionSpec = {
+                    (fadeIn(tween(260)) + slideInVertically(tween(300, easing = FastOutSlowInEasing)) { it / 24 }) togetherWith
+                        (fadeOut(tween(160)) + slideOutVertically(tween(160)) { -it / 30 })
+                },
+                label = "mindful_screen_transition"
+            ) { tab ->
+                when (tab) {
+                    "Today" -> HomeScreen(hasUsageAccess, trackedMinutes, goalMinutes, onEnableAccess, onRefresh, onGoalChange, overlayAllowed, overlayEnabled, adultProtectionActive, onEnableAdultProtection, onEnableOverlay, onDisableOverlay)
+                    "Digital Monitor" -> InsightsScreen(hasUsageAccess, trackedMinutes, appUsage, weeklyUsage, monthlyUsage, hourlyUsage, goalMinutes, onEnableAccess)
+                    "Focus" -> FocusScreen(goalMinutes, onGoalChange, focusEndTime, focusBlockingReady, onEnableFocusBlocking, onStartFocus, onStopFocus)
+                    else -> AccountScreen(hasUsageAccess, onEnableAccess, onRefresh)
+                }
             }
         }
         BottomNavigation(selectedTab) { selectedTab = it }
@@ -582,7 +597,7 @@ private fun HomeScreen(
                 Text("until your goal", color = soft, fontSize = 10.sp)
             }
         }
-        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(23.dp)).background(Color(0xFF102820)).border(1.dp, Color(0xFF0A84FF), RoundedCornerShape(23.dp)).padding(17.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(23.dp)).background(Color(0xFF1C1C1E)).border(1.dp, Color(0xFF0A84FF), RoundedCornerShape(23.dp)).padding(17.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("ADULT CONTENT PROTECTION", color = Mint, fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp)
             Text("Block known adult domains across apps using private DNS filtering.", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
             Text(if (adultProtectionActive) "VPN permission granted · filtering service running" else "Not active · one-time Android VPN approval required", color = Color(0xFF9BB9AA), fontSize = 11.sp)
@@ -837,7 +852,7 @@ private fun FocusScreen(
                 val label = if (minutes == 60) "1h" else if (minutes == 90) "1.5h" else minutes.toString() + "m"
                 Column(
                     Modifier.weight(1f).clip(RoundedCornerShape(16.dp))
-                        .background(if (active) Color(0xFF2C2C2E) else Color.White)
+                        .background(if (active) Color(0xFF2C2C2E) else Color(0xFF1C1C1E))
                         .border(1.dp, if (!active) Leaf.copy(alpha = 0.35f) else Line, RoundedCornerShape(16.dp))
                         .clickable(enabled = !active) { onStartFocus(minutes) }.padding(vertical = 17.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -915,7 +930,7 @@ private fun InfoTile(title: String, value: String, detail: String) {
 private fun BottomNavigation(selectedTab: String, onSelect: (String) -> Unit) {
     val tabs = listOf("Today" to "⌂", "Digital Monitor" to "◷", "Focus" to "◎", "You" to "◌")
     Row(
-        Modifier.fillMaxWidth().background(Color(0xFF061712)).border(1.dp, Color(0xFF1D3A2E)).padding(horizontal = 12.dp, vertical = 9.dp),
+        Modifier.fillMaxWidth().background(Color(0xFF111114)).border(1.dp, Color(0xFF303036)).padding(horizontal = 12.dp, vertical = 9.dp),
         horizontalArrangement = Arrangement.SpaceAround,
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -930,7 +945,7 @@ private fun BottomNavigation(selectedTab: String, onSelect: (String) -> Unit) {
                 verticalArrangement = Arrangement.spacedBy(2.dp)
             ) {
                 Text(symbol, color = tabTint, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                Text(label, color = if (selected) Mint else Color(0xFF98989D), fontSize = 9.sp, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium)
+                Text(label, color = tabTint, fontSize = 9.sp, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium)
             }
         }
     }
