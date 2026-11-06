@@ -1,3 +1,4 @@
 <resources>
     <string name="app_name">MINDFUL</string>
+    <string name="focus_block_accessibility_description">MINDFUL checks only which app is currently open during an active focus session and returns you to the home screen if Facebook, TikTok, or Instagram opens. It does not read screen content or send data.</string>
 </resources>
