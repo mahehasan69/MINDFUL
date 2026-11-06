@@ -44,13 +44,21 @@ class FloatingAssistantService : Service() {
             handler.postDelayed(this, 15_000L)
         }
     }
+    private val reelRefreshTask = object : Runnable {
+        override fun run() {
+            updateReelCounter()
+            handler.postDelayed(this, 1_000L)
+        }
+    }
 
     override fun onCreate() {
         super.onCreate()
         startAsForeground()
         showBubble()
         updateCounter()
+        updateReelCounter()
         handler.postDelayed(refreshTask, 15_000L)
+        handler.postDelayed(reelRefreshTask, 1_000L)
     }
 
     private fun startAsForeground() {
@@ -170,6 +178,10 @@ class FloatingAssistantService : Service() {
         val label = String.format("%dh %02dm", minutes / 60, minutes % 60)
         counter?.text = if (expanded) "$label today" else label
 
+        updateReelCounter()
+    }
+
+    private fun updateReelCounter() {
         val reelPrefs = getSharedPreferences(FocusBlockAccessibilityService.REEL_PREFS, MODE_PRIVATE)
         val today = java.text.SimpleDateFormat("yyyyMMdd", java.util.Locale.US)
             .format(java.util.Date())
@@ -182,6 +194,7 @@ class FloatingAssistantService : Service() {
 
     override fun onDestroy() {
         handler.removeCallbacks(refreshTask)
+        handler.removeCallbacks(reelRefreshTask)
         try { bubble?.let { windowManager?.removeView(it) } } catch (_: Exception) {}
         bubble = null
         counter = null
