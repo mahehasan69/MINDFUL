@@ -209,8 +209,12 @@ class AdultContentVpnService : VpnService() {
                 NotificationChannel(CHANNEL_ID, "MINDFUL Adult Protection", NotificationManager.IMPORTANCE_LOW)
             )
         }
-        val builder = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this, CHANNEL_ID)
-            else @Suppress("DEPRECATION") Notification.Builder(this)
+        val builder = if (Build.VERSION.SDK_INT >= 26) {
+            Notification.Builder(this, CHANNEL_ID)
+        } else {
+            @Suppress("DEPRECATION")
+            Notification.Builder(this)
+        }
         return builder.setSmallIcon(android.R.drawable.ic_lock_lock)
             .setContentTitle("MINDFUL protection is active")
             .setContentText("Adult-domain DNS filtering is running.")
