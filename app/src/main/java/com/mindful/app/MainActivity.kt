@@ -133,7 +133,7 @@ class MainActivity : ComponentActivity() {
     private fun refreshFocusBlockingState() {
         val expected = android.content.ComponentName(this, FocusBlockAccessibilityService::class.java).flattenToString()
         val enabled = Settings.Secure.getString(contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES).orEmpty()
-        focusBlockingReady = enabled.split(String.fromCharCode(58)).any { it.equals(expected, ignoreCase = true) }
+        focusBlockingReady = enabled.split(':').any { it.equals(expected, ignoreCase = true) }
     }
 
     private fun refreshFocusState() {
