@@ -3,6 +3,9 @@ package com.mindful.app.ui.theme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.graphics.Color
+
+private val ColorOnDark = Color(0xFFF5F5F7)
 
 private val MindfulDarkColorScheme = darkColorScheme(
     primary = Purple80,
@@ -18,8 +21,6 @@ private val MindfulDarkColorScheme = darkColorScheme(
     onSurfaceVariant = PurpleGrey80,
     outline = IOSSeparator
 )
-
-private val ColorOnDark = androidx.compose.ui.graphics.Color(0xFFF5F5F7)
 
 @Composable
 fun MINDFULTheme(
