@@ -29,6 +29,7 @@ class FloatingAssistantService : Service() {
     private var windowManager: WindowManager? = null
     private var bubble: LinearLayout? = null
     private var counter: TextView? = null
+    private var reelCounter: TextView? = null
     private var expanded = false
     private var layoutParams: LayoutParams? = null
     private var downX = 0f
@@ -94,10 +95,19 @@ class FloatingAssistantService : Service() {
             setTextColor(Color.WHITE)
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
         }
+        val reels = TextView(this).apply {
+            text = "  🎞️ 0"
+            textSize = 12f
+            setTextColor(Color.rgb(155, 224, 188))
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            setPadding(dp(8), 0, 0, 0)
+        }
         root.addView(brain)
         root.addView(value)
+        root.addView(reels)
         bubble = root
         counter = value
+        reelCounter = reels
 
         @Suppress("DEPRECATION") val legacyType = LayoutParams.TYPE_PHONE
         val type = if (Build.VERSION.SDK_INT >= 26) LayoutParams.TYPE_APPLICATION_OVERLAY else legacyType
@@ -159,6 +169,13 @@ class FloatingAssistantService : Service() {
         val minutes = stats.filterKeys { it in socialPackages }.values.sumOf { it.totalTimeInForeground } / 60_000L
         val label = String.format("%dh %02dm", minutes / 60, minutes % 60)
         counter?.text = if (expanded) "$label today" else label
+
+        val reelPrefs = getSharedPreferences(FocusBlockAccessibilityService.REEL_PREFS, MODE_PRIVATE)
+        val today = java.text.SimpleDateFormat("yyyyMMdd", java.util.Locale.US)
+            .format(java.util.Date())
+        val savedDay = reelPrefs.getString(FocusBlockAccessibilityService.KEY_REEL_DAY, null)
+        val reelCount = if (savedDay == today) reelPrefs.getInt(FocusBlockAccessibilityService.KEY_REEL_COUNT, 0) else 0
+        reelCounter?.text = "🎞️ $reelCount"
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int = START_STICKY
@@ -168,6 +185,7 @@ class FloatingAssistantService : Service() {
         try { bubble?.let { windowManager?.removeView(it) } } catch (_: Exception) {}
         bubble = null
         counter = null
+        reelCounter = null
         super.onDestroy()
     }
 
