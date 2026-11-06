@@ -240,19 +240,14 @@ class MainActivity : ComponentActivity() {
         }.timeInMillis
         val manager = getSystemService(Context.USAGE_STATS_SERVICE) as UsageStatsManager
         val todayStats = manager.queryAndAggregateUsageStats(todayStart, now)
-        val labels = mapOf(
-            "com.facebook.katana" to "Facebook",
-            "com.instagram.android" to "Instagram",
-            "com.zhiliaoapp.musically" to "TikTok",
-            "com.google.android.youtube" to "YouTube",
-            "com.twitter.android" to "X",
-            "com.snapchat.android" to "Snapchat",
-            "com.reddit.frontpage" to "Reddit",
-            "com.threads" to "Threads"
-        )
-        appUsage = SocialPackages.mapNotNull { pkg ->
-            val minutes = (todayStats[pkg]?.totalTimeInForeground ?: 0L) / 60_000L
-            if (minutes > 0) AppUsage(labels[pkg] ?: pkg, minutes) else null
+        val launchableApps = packageManager.getInstalledApplications(0)
+            .filter { it.packageName != packageName && packageManager.getLaunchIntentForPackage(it.packageName) != null }
+        appUsage = launchableApps.mapNotNull { app ->
+            val minutes = (todayStats[app.packageName]?.totalTimeInForeground ?: 0L) / 60_000L
+            if (minutes > 0L) {
+                val label = packageManager.getApplicationLabel(app).toString()
+                AppUsage(label, minutes)
+            } else null
         }.sortedByDescending { it.minutes }
         trackedMinutes = appUsage.sumOf { it.minutes }
 
@@ -277,7 +272,7 @@ class MainActivity : ComponentActivity() {
         var activePackage: String? = null
         var activeSince = 0L
         fun addForegroundTime(pkg: String?, from: Long, to: Long) {
-            if (pkg !in SocialPackages || to <= from) return
+            if (pkg == packageName || to <= from) return
             var cursor = from
             while (cursor < to) {
                 dayCalendar.timeInMillis = cursor
@@ -354,7 +349,7 @@ private fun MindfulApp(
         Box(Modifier.weight(1f)) {
             when (selectedTab) {
                 "Today" -> HomeScreen(hasUsageAccess, trackedMinutes, goalMinutes, onEnableAccess, onRefresh, onGoalChange, overlayAllowed, overlayEnabled, adultProtectionActive, onEnableAdultProtection, onEnableOverlay, onDisableOverlay)
-                "Trends" -> InsightsScreen(hasUsageAccess, trackedMinutes, appUsage, weeklyUsage, goalMinutes, onEnableAccess)
+                "Digital Monitor" -> InsightsScreen(hasUsageAccess, trackedMinutes, appUsage, weeklyUsage, goalMinutes, onEnableAccess)
                 "Focus" -> FocusScreen(goalMinutes, onGoalChange, focusEndTime, focusBlockingReady, onEnableFocusBlocking, onStartFocus, onStopFocus)
                 else -> AccountScreen(hasUsageAccess, onEnableAccess, onRefresh)
             }
@@ -504,11 +499,11 @@ private fun InsightsScreen(
     val dark = Color(0xFF061712)
     val soft = Color(0xFF9BB9AA)
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(22.dp), verticalArrangement = Arrangement.spacedBy(17.dp)) {
-        ScreenHeading("Your patterns", "Understand which apps take your time, day by day.")
+        ScreenHeading("Digital Monitor", "See how much time you spend in every app, day by day.")
         Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(27.dp)).background(Brush.linearGradient(listOf(Color(0xFF214B3A), Ink))).padding(22.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("TODAY'S SOCIAL TIME", color = Color(0xFFB9D9C7), fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.3.sp)
+            Text("TOTAL APP TIME TODAY", color = Color(0xFFB9D9C7), fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.3.sp)
             Text(if (hasUsageAccess) formatDuration(trackedMinutes) else "Not connected", color = Color.White, fontSize = 38.sp, fontWeight = FontWeight.Bold)
-            Text(if (hasUsageAccess) "Combined time across supported social apps." else "Connect usage access to begin seeing your daily total.", color = Color(0xFFC2D7CB), fontSize = 12.sp, lineHeight = 18.sp)
+            Text(if (hasUsageAccess) "Combined foreground time across your launchable apps." else "Connect usage access to begin seeing your daily total.", color = Color(0xFFC2D7CB), fontSize = 12.sp, lineHeight = 18.sp)
             if (!hasUsageAccess) Button(onClick = onEnableAccess, colors = ButtonDefaults.buttonColors(containerColor = Mint, contentColor = Ink)) { Text("Connect screen time", fontWeight = FontWeight.Bold) }
         }
         Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(23.dp)).background(Color.White).padding(18.dp), verticalArrangement = Arrangement.spacedBy(13.dp)) {
@@ -516,7 +511,7 @@ private fun InsightsScreen(
             if (!hasUsageAccess) {
                 Text("Connect usage access to see your app rankings.", color = Muted, fontSize = 12.sp)
             } else if (appUsage.isEmpty()) {
-                Text("No supported social-app usage recorded today yet.", color = Muted, fontSize = 12.sp)
+                Text("No app usage recorded today yet.", color = Muted, fontSize = 12.sp)
             } else {
                 val maxMinutes = appUsage.maxOf { it.minutes }.coerceAtLeast(1)
                 appUsage.forEach { app ->
@@ -551,7 +546,7 @@ private fun InsightsScreen(
                         }
                     }
                 }
-                Text("Daily social-app foreground time, calculated on this device.", color = soft, fontSize = 10.sp)
+                Text("Daily app foreground time, calculated on this device.", color = soft, fontSize = 10.sp)
             }
         }
         InfoTile("Your daily intention", formatGoal(goalMinutes), "A personal boundary you can change at any time.")
@@ -670,7 +665,7 @@ private fun AccountScreen(hasUsageAccess: Boolean, onEnableAccess: () -> Unit, o
             Text(if (hasUsageAccess) "Refresh screen-time data" else "Connect screen time")
         }
         InfoTile("Your privacy", "Stored on this device", "The current app does not require a MINDFUL cloud account or send account credentials to a server.")
-        InfoTile("Your goal", "Personal wellbeing", "Set your daily social-media limit in the Focus tab and review your progress in Trends.")
+        InfoTile("Your goal", "Personal wellbeing", "Set your daily social-media limit in the Focus tab and review your app usage in Digital Monitor.")
         Text("MINDFUL  ·  YOUR SPACE, YOUR PACE", color = Muted, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
     }
 }
@@ -695,7 +690,7 @@ private fun InfoTile(title: String, value: String, detail: String) {
 
 @androidx.compose.runtime.Composable
 private fun BottomNavigation(selectedTab: String, onSelect: (String) -> Unit) {
-    val tabs = listOf("Today" to "⌂", "Trends" to "◷", "Focus" to "◎", "You" to "◌")
+    val tabs = listOf("Today" to "⌂", "Digital Monitor" to "◷", "Focus" to "◎", "You" to "◌")
     Row(
         Modifier.fillMaxWidth().background(Color(0xFF061712)).border(1.dp, Color(0xFF1D3A2E)).padding(horizontal = 12.dp, vertical = 9.dp),
         horizontalArrangement = Arrangement.SpaceAround,
