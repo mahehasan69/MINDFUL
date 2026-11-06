@@ -390,6 +390,8 @@ private fun HomeScreen(
     val motion = rememberInfiniteTransition(label = "mindful_home_motion")
     val gemFloat by motion.animateFloat(-7f, 7f, infiniteRepeatable(tween(2600), repeatMode = RepeatMode.Reverse), label = "gem_float")
     val gemTilt by motion.animateFloat(-3f, 3f, infiniteRepeatable(tween(3400), repeatMode = RepeatMode.Reverse), label = "gem_tilt")
+    val gemTurn by motion.animateFloat(0f, 360f, infiniteRepeatable(tween(18000, easing = androidx.compose.animation.core.LinearEasing)), label = "gem_turn")
+    val orbitAngle by motion.animateFloat(0f, 360f, infiniteRepeatable(tween(14000, easing = androidx.compose.animation.core.LinearEasing)), label = "orbit_angle")
     val glowPulse by motion.animateFloat(0.78f, 1.12f, infiniteRepeatable(tween(2200), repeatMode = RepeatMode.Reverse), label = "gem_glow")
     val animatedProgress by animateFloatAsState(progress, animationSpec = tween(900), label = "goal_progress")
     Column(
@@ -407,17 +409,22 @@ private fun HomeScreen(
         }
         Column(
             Modifier.fillMaxWidth().clip(RoundedCornerShape(30.dp))
-                .background(Brush.radialGradient(listOf(Color(0xFF2C2C2E), Color(0xFF1C1C1E), Color(0xFF000000))))
-                .border(1.dp, Color(0xFF38383A), RoundedCornerShape(30.dp))
+                .background(Brush.radialGradient(listOf(Color(0xFF343438), Color(0xFF1C1C1E), Color(0xFF000000))))
+                .border(1.dp, Color(0xFF48484D), RoundedCornerShape(30.dp))
                 .padding(horizontal = 18.dp, vertical = 17.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(7.dp)
         ) {
             Text("YOUR ATTENTION, IN BALANCE", color = Color(0xFF98989D), fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.8.sp)
-            Canvas(Modifier.fillMaxWidth().height(174.dp).graphicsLayer { translationY = gemFloat; rotationZ = gemTilt }) {
+            Canvas(Modifier.fillMaxWidth().height(174.dp).graphicsLayer { translationY = gemFloat; rotationZ = gemTilt; rotationY = gemTurn }) {
                 val cx = size.width / 2f
                 val cy = size.height * 0.51f
                 drawCircle(Brush.radialGradient(listOf(Color(0x6648D6A0), Color.Transparent), center = androidx.compose.ui.geometry.Offset(cx, cy), radius = 118f * glowPulse), radius = 118f * glowPulse, center = androidx.compose.ui.geometry.Offset(cx, cy))
+                val orbitRadians = Math.toRadians(orbitAngle.toDouble())
+                val orbitX = cx + cos(orbitRadians).toFloat() * 88f
+                val orbitY = cy + sin(orbitRadians).toFloat() * 48f
+                drawCircle(Color(0x8830D158), radius = 3.5f, center = androidx.compose.ui.geometry.Offset(orbitX, orbitY))
+                drawCircle(Color(0x6648D6A0), radius = 7f, center = androidx.compose.ui.geometry.Offset(orbitX, orbitY))
                 val top = androidx.compose.ui.geometry.Offset(cx, cy - 68f)
                 val left = androidx.compose.ui.geometry.Offset(cx - 45f, cy - 7f)
                 val right = androidx.compose.ui.geometry.Offset(cx + 45f, cy - 7f)
