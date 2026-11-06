@@ -615,9 +615,12 @@ private fun InsightsScreen(
     trackedMinutes: Long,
     appUsage: List<AppUsage>,
     weeklyUsage: List<DayUsage>,
+    monthlyUsage: List<DayUsage>,
+    hourlyUsage: List<HourUsage>,
     goalMinutes: Int,
     onEnableAccess: () -> Unit
 ) {
+    var reportPeriod by remember { mutableStateOf("Week") }
     val dark = Color(0xFF000000)
     val soft = Color(0xFF98989D)
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(22.dp), verticalArrangement = Arrangement.spacedBy(17.dp)) {
@@ -653,7 +656,7 @@ private fun InsightsScreen(
                         }
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                             Text(app.label, color = Ink, fontSize = 15.sp, fontWeight = FontWeight.Medium, maxLines = 1)
-                            Text(formatDuration(app.minutes), color = appAccent(app.packageName), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                            Text("${formatDuration(app.minutes)}  ·  ${app.opens} opens  ·  ${app.category}", color = appAccent(app.packageName), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                             Box(Modifier.fillMaxWidth(0.92f).height(3.dp).clip(RoundedCornerShape(5.dp)).background(Color(0xFF303034))) {
                                 Box(Modifier.fillMaxWidth((app.minutes.toFloat() / appUsage.first().minutes.coerceAtLeast(1)).coerceIn(0f, 1f)).height(3.dp).background(Brush.horizontalGradient(listOf(appAccent(app.packageName), appAccent(app.packageName).copy(alpha = 0.45f)))))
                             }
@@ -661,6 +664,79 @@ private fun InsightsScreen(
                     }
                     if (index != appUsage.lastIndex) Box(Modifier.fillMaxWidth().padding(start = 56.dp).height(1.dp).background(Color(0xFF303034)))
                 }
+            }
+        }
+        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(23.dp)).background(Color(0xFF1C1C1E)).padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text("USAGE BY CATEGORY", color = Leaf, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.3.sp)
+            val categories = appUsage.groupBy { it.category }.mapValues { entry -> entry.value.sumOf { it.minutes } }.toList().sortedByDescending { it.second }
+            val categoryTotal = categories.sumOf { it.second }.coerceAtLeast(1L)
+            categories.forEach { (name, minutes) ->
+                val color = when (name) {
+                    "Social" -> Color(0xFFE1306C)
+                    "Games" -> Color(0xFFFF9F0A)
+                    "Education" -> Color(0xFF30D158)
+                    "Entertainment" -> Color(0xFF0A84FF)
+                    "Productivity" -> Color(0xFFBF5AF2)
+                    else -> Color(0xFF8E8E93)
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text(name, color = Ink, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                    Text(formatDuration(minutes), color = color, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                }
+                Box(Modifier.fillMaxWidth().height(7.dp).clip(RoundedCornerShape(8.dp)).background(Color(0xFF303034))) {
+                    Box(Modifier.fillMaxWidth(minutes.toFloat() / categoryTotal).height(7.dp).clip(RoundedCornerShape(8.dp)).background(color))
+                }
+            }
+        }
+        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(23.dp)).background(Color(0xFF1C1C1E)).padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text("HOURLY TIMELINE · TODAY", color = Mint, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp)
+            val peak = (hourlyUsage.maxOfOrNull { it.minutes } ?: 0L).coerceAtLeast(1L)
+            Row(Modifier.fillMaxWidth().height(118.dp), horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.Bottom) {
+                hourlyUsage.forEachIndexed { index, hour ->
+                    Column(Modifier.weight(1f).fillMaxSize(), verticalArrangement = Arrangement.Bottom, horizontalAlignment = Alignment.CenterHorizontally) {
+                        Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.BottomCenter) {
+                            Box(Modifier.fillMaxWidth(0.72f).height((78f * hour.minutes.toFloat() / peak).coerceAtLeast(if (hour.minutes > 0) 3f else 1f).dp).clip(RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp)).background(if (hour.minutes > 0) Brush.verticalGradient(listOf(Mint, Leaf)) else Brush.verticalGradient(listOf(Color(0xFF303034), Color(0xFF303034))))
+                        }
+                        if (index % 4 == 0) Text(hour.label, color = Muted, fontSize = 8.sp)
+                    }
+                }
+            }
+            Text("Foreground time grouped by the hour, based on Android usage events.", color = Muted, fontSize = 10.sp)
+        }
+        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(23.dp)).background(Color(0xFF1C1C1E)).padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text("SCREEN-TIME REPORT", color = Leaf, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("Day", "Week", "Month").forEach { period ->
+                    val selected = reportPeriod == period
+                    Box(Modifier.weight(1f).clip(RoundedCornerShape(10.dp)).background(if (selected) Color(0xFF0A84FF) else Color(0xFF303034)).clickable { reportPeriod = period }.padding(vertical = 9.dp), contentAlignment = Alignment.Center) {
+                        Text(period, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
+            val reportData = when (reportPeriod) {
+                "Day" -> hourlyUsage.map { DayUsage(it.label, it.minutes) }
+                "Month" -> monthlyUsage
+                else -> weeklyUsage
+            }
+            val reportTotal = reportData.sumOf { it.minutes }
+            Text(if (reportPeriod == "Day") formatDuration(reportTotal) + " today" else if (reportPeriod == "Week") formatDuration(reportTotal) + " this week" else formatDuration(reportTotal) + " this month", color = Color.White, fontSize = 23.sp, fontWeight = FontWeight.Bold)
+            val reportPeak = (reportData.maxOfOrNull { it.minutes } ?: 0L).coerceAtLeast(1L)
+            Row(Modifier.fillMaxWidth().height(100.dp), horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.Bottom) {
+                reportData.forEachIndexed { index, point ->
+                    Column(Modifier.weight(1f).fillMaxSize(), verticalArrangement = Arrangement.Bottom, horizontalAlignment = Alignment.CenterHorizontally) {
+                        Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.BottomCenter) {
+                            Box(Modifier.fillMaxWidth(0.78f).height((70f * point.minutes.toFloat() / reportPeak).coerceAtLeast(if (point.minutes > 0) 3f else 1f).dp).clip(RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp)).background(Brush.verticalGradient(listOf(Color(0xFF30D158), Color(0xFF0A84FF))))
+                        }
+                        if (reportPeriod != "Month" || index % 3 == 0 || index == reportData.lastIndex) Text(point.label, color = Muted, fontSize = 8.sp)
+                    }
+                }
+            }
+            val previousTotal = if (reportPeriod == "Week") weeklyUsage.dropLast(1).sumOf { it.minutes } else 0L
+            if (reportPeriod == "Week" && previousTotal > 0) {
+                val change = ((reportTotal - previousTotal).toDouble() / previousTotal * 100).toInt()
+                Text(if (change >= 0) "$change% vs earlier days" else "${-change}% lower than earlier days", color = if (change > 0) Color(0xFFFF9F0A) else Mint, fontSize = 11.sp)
+            } else {
+                Text("Historical totals depend on the usage records retained by Android.", color = Muted, fontSize = 10.sp)
             }
         }
         Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(23.dp)).background(Color(0xFF102820)).padding(18.dp), verticalArrangement = Arrangement.spacedBy(13.dp)) {
