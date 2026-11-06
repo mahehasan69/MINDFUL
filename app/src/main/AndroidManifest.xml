@@ -37,6 +37,14 @@
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="User-enabled DNS filtering for adult-domain protection" />
         </service>
+        <service
+            android:name=".FocusSessionService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="User-started timed focus session with persistent countdown notification" />
+        </service>
         <activity
             android:name=".MainActivity"
             android:exported="true"
