@@ -65,6 +65,8 @@ import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 import kotlinx.coroutines.delay
+import kotlin.math.cos
+import kotlin.math.sin
 
 private val Ink = Color(0xFFF5F5F7)
 private val Forest = Color(0xFF1C1C1E)
@@ -81,6 +83,19 @@ private val SocialPackages = setOf(
 
 private data class AppUsage(val packageName: String, val label: String, val minutes: Long)
 private data class DayUsage(val label: String, val minutes: Long)
+
+private fun appAccent(packageName: String): Color = when (packageName) {
+    "com.google.android.youtube" -> Color(0xFFFF453A)
+    "com.android.chrome" -> Color(0xFF0A84FF)
+    "com.facebook.katana" -> Color(0xFF1877F2)
+    "com.whatsapp" -> Color(0xFF25D366)
+    "org.telegram.messenger" -> Color(0xFF2AABEE)
+    "com.instagram.android" -> Color(0xFFE1306C)
+    "com.zhiliaoapp.musically" -> Color(0xFFFE2C55)
+    "com.google.android.gm" -> Color(0xFFEA4335)
+    "com.google.android.apps.maps" -> Color(0xFF34A853)
+    else -> Color(0xFF30D158)
+}
 
 class MainActivity : ComponentActivity() {
     private var hasUsageAccess by mutableStateOf(false)
@@ -537,23 +552,27 @@ private fun InsightsScreen(
             } else {
                 appUsage.forEachIndexed { index, app ->
                     Row(Modifier.fillMaxWidth().padding(vertical = 7.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(13.dp)) {
-                        AndroidView(
-                            factory = { context -> ImageView(context).apply {
-                                scaleType = ImageView.ScaleType.FIT_CENTER
-                                try { setImageDrawable(context.packageManager.getApplicationIcon(app.packageName)) }
-                                catch (_: Exception) { setImageResource(android.R.drawable.sym_def_app_icon) }
-                            } },
-                            update = { view ->
-                                try { view.setImageDrawable(view.context.packageManager.getApplicationIcon(app.packageName)) }
-                                catch (_: Exception) { view.setImageResource(android.R.drawable.sym_def_app_icon) }
-                            },
-                            modifier = Modifier.size(43.dp).clip(RoundedCornerShape(11.dp))
-                        )
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                            Text(app.label, color = Ink, fontSize = 15.sp, fontWeight = FontWeight.Medium, maxLines = 1)
-                            Text(formatDuration(app.minutes), color = Muted, fontSize = 13.sp)
+                        Box(Modifier.size(46.dp).clip(RoundedCornerShape(13.dp)).background(appAccent(app.packageName).copy(alpha = 0.16f)).border(1.dp, appAccent(app.packageName).copy(alpha = 0.30f), RoundedCornerShape(13.dp)), contentAlignment = Alignment.Center) {
+                            AndroidView(
+                                factory = { context -> ImageView(context).apply {
+                                    scaleType = ImageView.ScaleType.FIT_CENTER
+                                    try { setImageDrawable(context.packageManager.getApplicationIcon(app.packageName)) }
+                                    catch (_: Exception) { setImageResource(android.R.drawable.sym_def_app_icon) }
+                                } },
+                                update = { view ->
+                                    try { view.setImageDrawable(view.context.packageManager.getApplicationIcon(app.packageName)) }
+                                    catch (_: Exception) { view.setImageResource(android.R.drawable.sym_def_app_icon) }
+                                },
+                                modifier = Modifier.size(37.dp)
+                            )
                         }
-                        Text("›", color = Muted, fontSize = 25.sp, fontWeight = FontWeight.Light)
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                            Text(app.label, color = Ink, fontSize = 15.sp, fontWeight = FontWeight.Medium, maxLines = 1)
+                            Text(formatDuration(app.minutes), color = appAccent(app.packageName), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                            Box(Modifier.fillMaxWidth(0.92f).height(3.dp).clip(RoundedCornerShape(5.dp)).background(Color(0xFF303034))) {
+                                Box(Modifier.fillMaxWidth((app.minutes.toFloat() / appUsage.first().minutes.coerceAtLeast(1)).coerceIn(0f, 1f)).height(3.dp).background(Brush.horizontalGradient(listOf(appAccent(app.packageName), appAccent(app.packageName).copy(alpha = 0.45f)))))
+                            }
+                        }
                     }
                     if (index != appUsage.lastIndex) Box(Modifier.fillMaxWidth().padding(start = 56.dp).height(1.dp).background(Color(0xFF303034)))
                 }
