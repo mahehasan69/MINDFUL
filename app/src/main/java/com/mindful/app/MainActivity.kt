@@ -144,8 +144,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun stopFocusSession() {
-        val intent = Intent(this, FocusSessionService::class.java).apply { action = FocusSessionService.ACTION_STOP }
-        if (android.os.Build.VERSION.SDK_INT >= 26) startForegroundService(intent) else startService(intent)
+        stopService(Intent(this, FocusSessionService::class.java))
         getSharedPreferences(FocusSessionService.PREFS, MODE_PRIVATE).edit()
             .remove(FocusSessionService.KEY_END_TIME).apply()
         focusEndTime = 0L
