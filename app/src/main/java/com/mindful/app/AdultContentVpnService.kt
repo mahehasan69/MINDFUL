@@ -195,7 +195,21 @@ class AdultContentVpnService : VpnService() {
 
                     // Accept hosts-file entries, plain domains, and common adblock rules.
                     if (line.startsWith("||")) {
-                        line = line.removePrefix("||").substringBefore('^').substringBefore('
+                        line = line.removePrefix("||").substringBefore('^').substringBefore(36.toChar())
+                    } else {
+                        val fields = line.split(Regex("\\s+")).filter { it.isNotBlank() }
+                        line = when {
+                            fields.size >= 2 && (fields[0] == "0.0.0.0" || fields[0] == "127.0.0.1" || fields[0] == "::") -> fields[1]
+                            else -> fields.firstOrNull() ?: return@mapNotNull null
+                        }
+                    }
+
+                    line = line.removePrefix("www.").trimEnd('.')
+                    if (line.matches(Regex("[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?")) &&
+                        line.contains('.') && !line.startsWith('.') && !line.contains("..") &&
+                        !line.endsWith(".local")) line else null
+                }.toSet()
+            }
             if (downloaded.isNotEmpty()) blockedDomains = starterDomains + downloaded
             Log.i(TAG, "Loaded ${downloaded.size} downloaded adult domains; ${blockedDomains.size} total including starter domains")
         } catch (e: Exception) {
