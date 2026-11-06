@@ -31,14 +31,22 @@ class AdultContentVpnService : VpnService() {
 
     override fun onCreate() {
         super.onCreate()
-        active = true
-        startForeground(NOTIFICATION_ID, buildNotification())
+        startAsForeground()
         executor.execute { refreshBlocklist() }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (!running.get()) establishTunnel()
         return START_STICKY
+    }
+
+    private fun startAsForeground() {
+        val notification = buildNotification()
+        if (Build.VERSION.SDK_INT >= 34) {
+            startForeground(NOTIFICATION_ID, notification, android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+        } else {
+            startForeground(NOTIFICATION_ID, notification)
+        }
     }
 
     private fun establishTunnel() {
@@ -52,6 +60,7 @@ class AdultContentVpnService : VpnService() {
             tunnel = builder.establish()
             val fd = tunnel?.fileDescriptor ?: run { stopSelf(); return }
             running.set(true)
+            active = true
             executor.execute { packetLoop(fd) }
         } catch (e: Exception) {
             Log.e(TAG, "Unable to establish DNS filter VPN", e)
