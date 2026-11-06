@@ -34,6 +34,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -53,6 +54,7 @@ import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
+import kotlinx.coroutines.delay
 
 private val Ink = Color(0xFF10251E)
 private val Forest = Color(0xFF17392D)
@@ -79,12 +81,14 @@ class MainActivity : ComponentActivity() {
     private var overlayAllowed by mutableStateOf(false)
     private var overlayEnabled by mutableStateOf(false)
     private var adultProtectionActive by mutableStateOf(false)
+    private var focusEndTime by mutableStateOf(0L)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         refreshUsage()
         refreshOverlayState()
         refreshAdultProtectionState()
+        refreshFocusState()
         setContent {
             MINDFULTheme {
                 Surface(Modifier.fillMaxSize(), color = CanvasColor) {
@@ -102,7 +106,10 @@ class MainActivity : ComponentActivity() {
                         adultProtectionActive = adultProtectionActive,
                         onEnableAdultProtection = { requestAdultProtection() },
                         onEnableOverlay = { enableOverlay() },
-                        onDisableOverlay = { disableOverlay() }
+                        onDisableOverlay = { disableOverlay() },
+                        focusEndTime = focusEndTime,
+                        onStartFocus = { startFocusSession(it) },
+                        onStopFocus = { stopFocusSession() }
                     )
                 }
             }
@@ -115,6 +122,33 @@ class MainActivity : ComponentActivity() {
         refreshUsage()
         refreshOverlayState()
         refreshAdultProtectionState()
+        refreshFocusState()
+    }
+
+    private fun refreshFocusState() {
+        val savedEnd = getSharedPreferences(FocusSessionService.PREFS, MODE_PRIVATE)
+            .getLong(FocusSessionService.KEY_END_TIME, 0L)
+        focusEndTime = if (savedEnd > System.currentTimeMillis()) savedEnd else 0L
+    }
+
+    private fun startFocusSession(minutes: Int) {
+        val end = System.currentTimeMillis() + minutes * 60_000L
+        getSharedPreferences(FocusSessionService.PREFS, MODE_PRIVATE).edit()
+            .putLong(FocusSessionService.KEY_END_TIME, end).apply()
+        focusEndTime = end
+        val intent = Intent(this, FocusSessionService::class.java).apply {
+            action = FocusSessionService.ACTION_START
+            putExtra(FocusSessionService.EXTRA_END_TIME, end)
+        }
+        if (android.os.Build.VERSION.SDK_INT >= 26) startForegroundService(intent) else startService(intent)
+    }
+
+    private fun stopFocusSession() {
+        val intent = Intent(this, FocusSessionService::class.java).apply { action = FocusSessionService.ACTION_STOP }
+        if (android.os.Build.VERSION.SDK_INT >= 26) startForegroundService(intent) else startService(intent)
+        getSharedPreferences(FocusSessionService.PREFS, MODE_PRIVATE).edit()
+            .remove(FocusSessionService.KEY_END_TIME).apply()
+        focusEndTime = 0L
     }
 
     private fun startProtectionSetupIfNeeded() {
@@ -298,7 +332,10 @@ private fun MindfulApp(
     adultProtectionActive: Boolean,
     onEnableAdultProtection: () -> Unit,
     onEnableOverlay: () -> Unit,
-    onDisableOverlay: () -> Unit
+    onDisableOverlay: () -> Unit,
+    focusEndTime: Long,
+    onStartFocus: (Int) -> Unit,
+    onStopFocus: () -> Unit
 ) {
     var selectedTab by remember { mutableStateOf("Today") }
     Column(Modifier.fillMaxSize().background(CanvasColor)) {
@@ -306,7 +343,7 @@ private fun MindfulApp(
             when (selectedTab) {
                 "Today" -> HomeScreen(hasUsageAccess, trackedMinutes, goalMinutes, onEnableAccess, onRefresh, onGoalChange, overlayAllowed, overlayEnabled, adultProtectionActive, onEnableAdultProtection, onEnableOverlay, onDisableOverlay)
                 "Trends" -> InsightsScreen(hasUsageAccess, trackedMinutes, appUsage, weeklyUsage, goalMinutes, onEnableAccess)
-                "Focus" -> FocusScreen(goalMinutes, onGoalChange)
+                "Focus" -> FocusScreen(goalMinutes, onGoalChange, focusEndTime, onStartFocus, onStopFocus)
                 else -> AccountScreen(hasUsageAccess, onEnableAccess, onRefresh)
             }
         }
@@ -511,30 +548,65 @@ private fun InsightsScreen(
 }
 
 @androidx.compose.runtime.Composable
-private fun FocusScreen(goalMinutes: Int, onGoalChange: (Int) -> Unit) {
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(22.dp), verticalArrangement = Arrangement.spacedBy(17.dp)) {
-        ScreenHeading("Find your focus", "Protect a little space for what matters to you.")
-        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(27.dp)).background(Brush.linearGradient(listOf(Color(0xFF214B3A), Ink))).padding(23.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("YOUR DAILY INTENTION", color = Mint, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp)
-            Text(formatGoal(goalMinutes), color = Color.White, fontSize = 42.sp, fontWeight = FontWeight.Bold)
-            Text("A gentle boundary for social apps. Make it fit your life, not the other way around.", color = Color(0xFFC2D7CB), fontSize = 13.sp, lineHeight = 19.sp)
+private fun FocusScreen(
+    goalMinutes: Int,
+    onGoalChange: (Int) -> Unit,
+    focusEndTime: Long,
+    onStartFocus: (Int) -> Unit,
+    onStopFocus: () -> Unit
+) {
+    var now by remember { mutableStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(focusEndTime) {
+        while (focusEndTime > 0L) {
+            now = System.currentTimeMillis()
+            if (now >= focusEndTime) {
+                onStopFocus()
+                break
+            }
+            delay(1000L)
         }
-        Text("Choose your rhythm", color = Ink, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-        listOf(120, 150, 180, 240).forEach { value ->
-            val selected = value == goalMinutes
-            Row(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(17.dp)).background(if (selected) Color(0xFFE5F2E9) else Color.White)
-                    .border(1.dp, if (selected) Leaf else Line, RoundedCornerShape(17.dp)).clickable { onGoalChange(value) }.padding(17.dp),
-                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    Text(formatGoal(value), color = Ink, fontSize = 17.sp, fontWeight = FontWeight.Bold)
-                    Text(when (value) { 120 -> "Light and intentional"; 150 -> "A balanced routine"; 180 -> "Room to be flexible"; else -> "An open approach" }, color = Muted, fontSize = 11.sp)
+    }
+    val active = focusEndTime > now
+    val secondsLeft = if (active) ((focusEndTime - now + 999L) / 1000L).coerceAtLeast(0L) else 0L
+    val timeLabel = String.format(Locale.getDefault(), "%02d:%02d", secondsLeft / 60L, secondsLeft % 60L)
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(22.dp), verticalArrangement = Arrangement.spacedBy(17.dp)) {
+        ScreenHeading("Find your focus", "Give one thing your full attention. MINDFUL will keep your session on track.")
+        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(27.dp)).background(Brush.linearGradient(listOf(Color(0xFF214B3A), Ink))).padding(23.dp), verticalArrangement = Arrangement.spacedBy(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(if (active) "FOCUS SESSION IN PROGRESS" else "YOUR NEXT FOCUS SESSION", color = Mint, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp)
+            Text(if (active) timeLabel else "Ready?", color = Color.White, fontSize = 46.sp, fontWeight = FontWeight.Light, letterSpacing = 1.5.sp)
+            Text(if (active) "Stay present. One task at a time." else "Choose a duration and begin when you're ready.", color = Color(0xFFC2D7CB), fontSize = 13.sp)
+            if (active) {
+                Button(onClick = onStopFocus, modifier = Modifier.fillMaxWidth().height(50.dp), colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFFD7CE), contentColor = Color(0xFF421B14))) {
+                    Text("End focus session", fontWeight = FontWeight.Bold)
                 }
-                Text(if (selected) "✓" else "○", color = Leaf, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+            } else {
+                Text("No session running", color = Color(0xFF9BB9AA), fontSize = 11.sp)
             }
         }
-        InfoTile("On the way", "Focus sessions", "A focus timer and app-blocking controls are not active in this version yet.")
+        Text("Choose your session", color = Ink, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+            listOf(25, 45, 60, 90).forEach { minutes ->
+                val label = if (minutes == 60) "1h" else if (minutes == 90) "1.5h" else minutes.toString() + "m"
+                Column(
+                    Modifier.weight(1f).clip(RoundedCornerShape(16.dp))
+                        .background(if (active) Color(0xFFECEFEB) else Color.White)
+                        .border(1.dp, if (!active) Leaf.copy(alpha = 0.35f) else Line, RoundedCornerShape(16.dp))
+                        .clickable(enabled = !active) { onStartFocus(minutes) }.padding(vertical = 17.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Text(label, color = if (active) Muted else Ink, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                    Text("FOCUS", color = Muted, fontSize = 8.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+                }
+            }
+        }
+        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(Color.White).padding(18.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+            Text("YOUR DAILY INTENTION", color = Leaf, fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+            Text(formatGoal(goalMinutes), color = Ink, fontSize = 27.sp, fontWeight = FontWeight.Bold)
+            Text("Your social-app screen-time goal. Focus sessions are separate from this daily limit.", color = Muted, fontSize = 11.sp, lineHeight = 16.sp)
+        }
+        Text("A small promise to yourself", color = Ink, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+        Text("Put your phone aside when you can. Your session timer continues if you leave MINDFUL or lock your screen.", color = Muted, fontSize = 12.sp, lineHeight = 18.sp)
     }
 }
 
