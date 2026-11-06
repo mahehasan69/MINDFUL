@@ -66,9 +66,14 @@ private val SocialPackages = setOf(
     "com.reddit.frontpage", "com.threads"
 )
 
+private data class AppUsage(val label: String, val minutes: Long)
+private data class DayUsage(val label: String, val minutes: Long)
+
 class MainActivity : ComponentActivity() {
     private var hasUsageAccess by mutableStateOf(false)
     private var trackedMinutes by mutableStateOf(0L)
+    private var appUsage by mutableStateOf<List<AppUsage>>(emptyList())
+    private var weeklyUsage by mutableStateOf<List<DayUsage>>(emptyList())
     private var goalMinutes by mutableStateOf(180)
     private var overlayAllowed by mutableStateOf(false)
     private var overlayEnabled by mutableStateOf(false)
@@ -83,6 +88,8 @@ class MainActivity : ComponentActivity() {
                     MindfulApp(
                         hasUsageAccess = hasUsageAccess,
                         trackedMinutes = trackedMinutes,
+                        appUsage = appUsage,
+                        weeklyUsage = weeklyUsage,
                         goalMinutes = goalMinutes,
                         onEnableAccess = { startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)) },
                         onRefresh = { refreshUsage() },
@@ -129,17 +136,93 @@ class MainActivity : ComponentActivity() {
         hasUsageAccess = checkUsageAccess()
         if (!hasUsageAccess) {
             trackedMinutes = 0L
+            appUsage = emptyList()
+            weeklyUsage = emptyList()
             return
         }
-        val start = Calendar.getInstance().apply {
-            set(Calendar.HOUR_OF_DAY, 0)
-            set(Calendar.MINUTE, 0)
-            set(Calendar.SECOND, 0)
-            set(Calendar.MILLISECOND, 0)
-        }
+        val now = System.currentTimeMillis()
+        val todayStart = Calendar.getInstance().apply {
+            set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
+        }.timeInMillis
         val manager = getSystemService(Context.USAGE_STATS_SERVICE) as UsageStatsManager
-        val stats = manager.queryAndAggregateUsageStats(start.timeInMillis, System.currentTimeMillis())
-        trackedMinutes = stats.filterKeys { it in SocialPackages }.values.sumOf { it.totalTimeInForeground } / 60_000L
+        val todayStats = manager.queryAndAggregateUsageStats(todayStart, now)
+        val labels = mapOf(
+            "com.facebook.katana" to "Facebook",
+            "com.instagram.android" to "Instagram",
+            "com.zhiliaoapp.musically" to "TikTok",
+            "com.google.android.youtube" to "YouTube",
+            "com.twitter.android" to "X",
+            "com.snapchat.android" to "Snapchat",
+            "com.reddit.frontpage" to "Reddit",
+            "com.threads" to "Threads"
+        )
+        appUsage = SocialPackages.mapNotNull { pkg ->
+            val minutes = (todayStats[pkg]?.totalTimeInForeground ?: 0L) / 60_000L
+            if (minutes > 0) AppUsage(labels[pkg] ?: pkg, minutes) else null
+        }.sortedByDescending { it.minutes }
+        trackedMinutes = appUsage.sumOf { it.minutes }
+
+        val weekStart = Calendar.getInstance().apply {
+            set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
+            add(Calendar.DAY_OF_YEAR, -6)
+        }.timeInMillis
+        val dayTotals = linkedMapOf<String, Long>()
+        val dayFormatter = SimpleDateFormat("yyyyMMdd", Locale.US)
+        val dayLabels = SimpleDateFormat("EEE", Locale.getDefault())
+        val dayCalendar = Calendar.getInstance()
+        repeat(7) { offset ->
+            val day = Calendar.getInstance().apply {
+                timeInMillis = weekStart
+                add(Calendar.DAY_OF_YEAR, offset)
+            }
+            dayTotals[dayFormatter.format(day.time)] = 0L
+        }
+        val events = manager.queryEvents(weekStart, now)
+        val event = android.app.usage.UsageEvents.Event()
+        var activePackage: String? = null
+        var activeSince = 0L
+        fun addForegroundTime(pkg: String?, from: Long, to: Long) {
+            if (pkg !in SocialPackages || to <= from) return
+            var cursor = from
+            while (cursor < to) {
+                dayCalendar.timeInMillis = cursor
+                dayCalendar.set(Calendar.HOUR_OF_DAY, 0)
+                dayCalendar.set(Calendar.MINUTE, 0)
+                dayCalendar.set(Calendar.SECOND, 0)
+                dayCalendar.set(Calendar.MILLISECOND, 0)
+                val nextDay = dayCalendar.timeInMillis + 86_400_000L
+                val end = minOf(to, nextDay)
+                val key = dayFormatter.format(Date(cursor))
+                if (dayTotals.containsKey(key)) dayTotals[key] = (dayTotals[key] ?: 0L) + (end - cursor)
+                cursor = end
+            }
+        }
+        while (events.hasNextEvent()) {
+            events.getNextEvent(event)
+            val type = event.eventType
+            val isForeground = type == android.app.usage.UsageEvents.Event.ACTIVITY_RESUMED ||
+                type == android.app.usage.UsageEvents.Event.MOVE_TO_FOREGROUND
+            val isBackground = type == android.app.usage.UsageEvents.Event.ACTIVITY_PAUSED ||
+                type == android.app.usage.UsageEvents.Event.MOVE_TO_BACKGROUND
+            if (isForeground) {
+                if (activePackage != null && activePackage != event.packageName) {
+                    addForegroundTime(activePackage, activeSince, event.timeStamp)
+                }
+                activePackage = event.packageName
+                activeSince = event.timeStamp
+            } else if (isBackground && activePackage == event.packageName) {
+                addForegroundTime(activePackage, activeSince, event.timeStamp)
+                activePackage = null
+                activeSince = 0L
+            }
+        }
+        if (activePackage != null) addForegroundTime(activePackage, activeSince, now)
+        weeklyUsage = dayTotals.map { (key, millis) ->
+            val date = dayFormatter.parse(key) ?: Date()
+            DayUsage(dayLabels.format(date), millis / 60_000L)
+        }
     }
 
     private fun checkUsageAccess(): Boolean {
@@ -167,7 +250,7 @@ private fun MindfulApp(
         Box(Modifier.weight(1f)) {
             when (selectedTab) {
                 "Today" -> HomeScreen(hasUsageAccess, trackedMinutes, goalMinutes, onEnableAccess, onRefresh, onGoalChange, overlayAllowed, overlayEnabled, onEnableOverlay, onDisableOverlay)
-                "Trends" -> InsightsScreen(hasUsageAccess, trackedMinutes, goalMinutes, onEnableAccess)
+                "Trends" -> InsightsScreen(hasUsageAccess, trackedMinutes, appUsage, weeklyUsage, goalMinutes, onEnableAccess)
                 "Focus" -> FocusScreen(goalMinutes, onGoalChange)
                 else -> AccountScreen(hasUsageAccess, onEnableAccess, onRefresh)
             }
@@ -295,18 +378,69 @@ private fun HomeScreen(
 }
 
 @androidx.compose.runtime.Composable
-private fun InsightsScreen(hasUsageAccess: Boolean, trackedMinutes: Long, goalMinutes: Int, onEnableAccess: () -> Unit) {
+private fun InsightsScreen(
+    hasUsageAccess: Boolean,
+    trackedMinutes: Long,
+    appUsage: List<AppUsage>,
+    weeklyUsage: List<DayUsage>,
+    goalMinutes: Int,
+    onEnableAccess: () -> Unit
+) {
+    val dark = Color(0xFF061712)
+    val soft = Color(0xFF9BB9AA)
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(22.dp), verticalArrangement = Arrangement.spacedBy(17.dp)) {
-        ScreenHeading("Your patterns", "Clarity over judgement. Understand where your time goes.")
+        ScreenHeading("Your patterns", "Understand which apps take your time, day by day.")
         Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(27.dp)).background(Brush.linearGradient(listOf(Color(0xFF214B3A), Ink))).padding(22.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("TODAY'S SOCIAL TIME", color = Color(0xFFB9D9C7), fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.3.sp)
             Text(if (hasUsageAccess) formatDuration(trackedMinutes) else "Not connected", color = Color.White, fontSize = 38.sp, fontWeight = FontWeight.Bold)
             Text(if (hasUsageAccess) "Combined time across supported social apps." else "Connect usage access to begin seeing your daily total.", color = Color(0xFFC2D7CB), fontSize = 12.sp, lineHeight = 18.sp)
             if (!hasUsageAccess) Button(onClick = onEnableAccess, colors = ButtonDefaults.buttonColors(containerColor = Mint, contentColor = Ink)) { Text("Connect screen time", fontWeight = FontWeight.Bold) }
         }
+        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(23.dp)).background(Color.White).padding(18.dp), verticalArrangement = Arrangement.spacedBy(13.dp)) {
+            Text("APP BREAKDOWN", color = Leaf, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.3.sp)
+            if (!hasUsageAccess) {
+                Text("Connect usage access to see your app rankings.", color = Muted, fontSize = 12.sp)
+            } else if (appUsage.isEmpty()) {
+                Text("No supported social-app usage recorded today yet.", color = Muted, fontSize = 12.sp)
+            } else {
+                val maxMinutes = appUsage.maxOf { it.minutes }.coerceAtLeast(1)
+                appUsage.forEach { app ->
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text(app.label, color = Ink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                            Text(formatDuration(app.minutes), color = Leaf, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                        }
+                        Box(Modifier.fillMaxWidth().height(9.dp).clip(RoundedCornerShape(20.dp)).background(Color(0xFFE9EFEA))) {
+                            Box(Modifier.fillMaxWidth(app.minutes.toFloat() / maxMinutes).height(9.dp).clip(RoundedCornerShape(20.dp)).background(Brush.horizontalGradient(listOf(Leaf, Color(0xFF79C9A2)))))
+                        }
+                    }
+                }
+            }
+        }
+        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(23.dp)).background(Color(0xFF102820)).padding(18.dp), verticalArrangement = Arrangement.spacedBy(13.dp)) {
+            Text("LAST 7 DAYS", color = Mint, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.3.sp)
+            if (!hasUsageAccess) {
+                Text("Connect usage access to build your weekly trend.", color = soft, fontSize = 12.sp)
+            } else {
+                val maxDay = (weeklyUsage.maxOfOrNull { it.minutes } ?: 0L).coerceAtLeast(1L)
+                Row(Modifier.fillMaxWidth().height(132.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Bottom) {
+                    weeklyUsage.forEach { day ->
+                        Column(Modifier.weight(1f).fillMaxSize(), verticalArrangement = Arrangement.Bottom, horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text(if (day.minutes > 0) formatDuration(day.minutes) else "—", color = soft, fontSize = 8.sp, maxLines = 1)
+                            Spacer(Modifier.height(5.dp))
+                            Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.BottomCenter) {
+                                Box(Modifier.fillMaxWidth(0.72f).height((92f * day.minutes.toFloat() / maxDay).coerceAtLeast(if (day.minutes > 0) 5f else 2f).dp).clip(RoundedCornerShape(topStart = 7.dp, topEnd = 7.dp)).background(Brush.verticalGradient(listOf(Mint, Leaf))))
+                            }
+                            Spacer(Modifier.height(6.dp))
+                            Text(day.label, color = soft, fontSize = 9.sp, fontWeight = FontWeight.Medium)
+                        }
+                    }
+                }
+                Text("Daily social-app foreground time, calculated on this device.", color = soft, fontSize = 10.sp)
+            }
+        }
         InfoTile("Your daily intention", formatGoal(goalMinutes), "A personal boundary you can change at any time.")
-        InfoTile("Privacy", "On this device", "Usage totals are read locally. MINDFUL does not upload your screen-time data.")
-        InfoTile("Coming into focus", "App-by-app insights", "Detailed app rankings and weekly trends are planned for a future update.")
+        InfoTile("Privacy", "On this device", "Usage totals are calculated locally. MINDFUL does not upload your screen-time data.")
     }
 }
 
