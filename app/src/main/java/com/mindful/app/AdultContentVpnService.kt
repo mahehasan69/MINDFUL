@@ -189,11 +189,109 @@ class AdultContentVpnService : VpnService() {
             connection.readTimeout = 12000
             connection.setRequestProperty("User-Agent", "MINDFUL-Adult-Protection/1.0")
             val downloaded = connection.getInputStream().bufferedReader().useLines { lines ->
-                lines.map { it.trim().lowercase() }
-                    .filter { it.isNotEmpty() && !it.startsWith("#") && !it.startsWith("!") && !it.contains(' ') && it.contains('.') }
-                    .map { it.removePrefix("||").removePrefix("0.0.0.0").trim().trimStart('.') }
-                    .filter { it.matches(Regex("[a-z0-9.-]+")) && !it.startsWith(".") }
-                    .toSet()
+                lines.mapNotNull { raw ->
+                    var line = raw.substringBefore('#').substringBefore('!').trim().lowercase()
+                    if (line.isEmpty()) return@mapNotNull null
+
+                    // Accept hosts-file entries, plain domains, and common adblock rules.
+                    if (line.startsWith("||")) {
+                        line = line.removePrefix("||").substringBefore('^').substringBefore('
+            if (downloaded.isNotEmpty()) blockedDomains = starterDomains + downloaded
+            Log.i(TAG, "Loaded ${downloaded.size} downloaded adult domains; ${blockedDomains.size} total including starter domains")
+        } catch (e: Exception) {
+            Log.w(TAG, "Using bundled starter blocklist; update failed", e)
+        }
+    }
+
+    private fun buildNotification(): Notification {
+        val manager = getSystemService(NotificationManager::class.java)
+        if (Build.VERSION.SDK_INT >= 26) {
+            manager.createNotificationChannel(
+                NotificationChannel(CHANNEL_ID, "MINDFUL Adult Protection", NotificationManager.IMPORTANCE_LOW)
+            )
+        }
+        val builder = if (Build.VERSION.SDK_INT >= 26) {
+            Notification.Builder(this, CHANNEL_ID)
+        } else {
+            @Suppress("DEPRECATION")
+            Notification.Builder(this)
+        }
+        return builder.setSmallIcon(android.R.drawable.ic_lock_lock)
+            .setContentTitle("MINDFUL protection is active")
+            .setContentText("Adult-domain DNS filtering is running.")
+            .setOngoing(true)
+            .build()
+    }
+
+    override fun onDestroy() {
+        running.set(false)
+        active = false
+        try { tunnel?.close() } catch (_: Exception) {}
+        tunnel = null
+        executor.shutdownNow()
+        super.onDestroy()
+    }
+
+    override fun onRevoke() {
+        active = false
+        stopSelf()
+        super.onRevoke()
+    }
+
+    companion object {
+        const val ACTION_START = "com.mindful.app.action.START_ADULT_PROTECTION"
+        const val ACTION_STOP = "com.mindful.app.action.STOP_ADULT_PROTECTION"
+        const val VPN_ADDRESS = "10.111.222.1"
+        private const val TUN_ADDRESS = "10.111.222.2"
+        private const val UPSTREAM_DNS = "1.1.1.1"
+        private const val BLOCKLIST_URL = "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/domains/porn.txt"
+        private const val CHANNEL_ID = "mindful_adult_protection"
+        private const val NOTIFICATION_ID = 554
+        private const val TAG = "MindfulAdultVPN"
+        @Volatile var active: Boolean = false
+            private set
+
+        private val starterDomains = setOf(
+            "pornhub.com", "xvideos.com", "xnxx.com", "xhamster.com",
+            "redtube.com", "youporn.com", "tube8.com", "spankbang.com",
+            "chaturbate.com", "onlyfans.com", "brazzers.com", "naughtyamerica.com",
+            "adultfriendfinder.com", "literotica.com", "rule34.xxx"
+        )
+
+        private fun u16(data: ByteArray, offset: Int): Int =
+            ((data[offset].toInt() and 0xff) shl 8) or (data[offset + 1].toInt() and 0xff)
+
+        private fun put16(data: ByteArray, offset: Int, value: Int) {
+            data[offset] = (value ushr 8).toByte()
+            data[offset + 1] = value.toByte()
+        }
+
+        private fun ipv4Checksum(data: ByteArray, length: Int): Int {
+            var sum = 0L
+            var i = 0
+            while (i < length) {
+                sum += u16(data, i)
+                i += 2
+            }
+            while ((sum ushr 16) != 0L) sum = (sum and 0xffff) + (sum ushr 16)
+            return sum.inv().toInt() and 0xffff
+        }
+    }
+}
+)
+                    } else {
+                        val fields = line.split(Regex("\\s+")).filter { it.isNotBlank() }
+                        line = when {
+                            fields.size >= 2 && (fields[0] == "0.0.0.0" || fields[0] == "127.0.0.1" || fields[0] == "::") -> fields[1]
+                            else -> fields.firstOrNull() ?: return@mapNotNull null
+                        }
+                    }
+
+                    line = line.removePrefix("www.").trimEnd('.')
+                    if (line.matches(Regex("[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?")) &&
+                        line.contains('.') && !line.startsWith('.') && !line.contains("..") &&
+                        !line.endsWith(".local")) line else null
+                }.toSet()
             }
             if (downloaded.isNotEmpty()) blockedDomains = starterDomains + downloaded
             Log.i(TAG, "Loaded ${blockedDomains.size} adult domains")
