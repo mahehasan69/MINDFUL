@@ -54,7 +54,7 @@ class AdultContentVpnService : VpnService() {
             val builder = Builder()
                 .setSession("MINDFUL Adult Protection")
                 .setMtu(1500)
-                .addAddress(VPN_ADDRESS, 32)
+                .addAddress(TUN_ADDRESS, 32)
                 .addDnsServer(VPN_ADDRESS)
                 .addRoute(VPN_ADDRESS, 32)
             tunnel = builder.establish()
@@ -237,6 +237,7 @@ class AdultContentVpnService : VpnService() {
         const val ACTION_START = "com.mindful.app.action.START_ADULT_PROTECTION"
         const val ACTION_STOP = "com.mindful.app.action.STOP_ADULT_PROTECTION"
         const val VPN_ADDRESS = "10.111.222.1"
+        private const val TUN_ADDRESS = "10.111.222.2"
         private const val UPSTREAM_DNS = "1.1.1.1"
         private const val BLOCKLIST_URL = "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/domains/porn.txt"
         private const val CHANNEL_ID = "mindful_adult_protection"
