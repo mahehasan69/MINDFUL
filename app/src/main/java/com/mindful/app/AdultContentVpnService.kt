@@ -1,0 +1,265 @@
+package com.mindful.app
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.Service
+import android.content.Intent
+import android.net.VpnService
+import android.os.Build
+import android.os.ParcelFileDescriptor
+import android.util.Log
+import java.io.FileInputStream
+import java.io.FileOutputStream
+import java.net.DatagramPacket
+import java.net.DatagramSocket
+import java.net.InetAddress
+import java.net.SocketTimeoutException
+import java.net.URL
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
+
+/**
+ * DNS-only adult-domain filter. It routes DNS queries addressed to the VPN's
+ * private DNS address through this service; ordinary app traffic is not tunneled.
+ */
+class AdultContentVpnService : VpnService() {
+    private var tunnel: ParcelFileDescriptor? = null
+    private val running = AtomicBoolean(false)
+    private val executor = Executors.newSingleThreadExecutor()
+    @Volatile private var blockedDomains: Set<String> = starterDomains
+
+    override fun onCreate() {
+        super.onCreate()
+        active = true
+        startForeground(NOTIFICATION_ID, buildNotification())
+        executor.execute { refreshBlocklist() }
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (!running.get()) establishTunnel()
+        return START_STICKY
+    }
+
+    private fun establishTunnel() {
+        try {
+            val builder = Builder()
+                .setSession("MINDFUL Adult Protection")
+                .setMtu(1500)
+                .addAddress(VPN_ADDRESS, 32)
+                .addDnsServer(VPN_ADDRESS)
+                .addRoute(VPN_ADDRESS, 32)
+            tunnel = builder.establish()
+            val fd = tunnel?.fileDescriptor ?: run { stopSelf(); return }
+            running.set(true)
+            executor.execute { packetLoop(fd) }
+        } catch (e: Exception) {
+            Log.e(TAG, "Unable to establish DNS filter VPN", e)
+            stopSelf()
+        }
+    }
+
+    private fun packetLoop(fd: java.io.FileDescriptor) {
+        val input = FileInputStream(fd)
+        val output = FileOutputStream(fd)
+        val packet = ByteArray(32767)
+        while (running.get()) {
+            try {
+                val length = input.read(packet)
+                if (length <= 0) continue
+                handleIpv4Packet(packet, length, output)
+            } catch (e: Exception) {
+                if (running.get()) Log.w(TAG, "DNS packet processing failed", e)
+            }
+        }
+    }
+
+    private fun handleIpv4Packet(packet: ByteArray, length: Int, output: FileOutputStream) {
+        if (length < 28) return
+        val version = (packet[0].toInt() ushr 4) and 0x0f
+        val ihl = (packet[0].toInt() and 0x0f) * 4
+        if (version != 4 || ihl < 20 || length < ihl + 8 || packet[9].toInt() != 17) return
+        val udpOffset = ihl
+        val destinationPort = u16(packet, udpOffset + 2)
+        if (destinationPort != 53) return
+        val dnsOffset = udpOffset + 8
+        val udpLength = u16(packet, udpOffset + 4)
+        val dnsLength = udpLength - 8
+        if (dnsLength < 17 || dnsOffset + dnsLength > length) return
+        val query = packet.copyOfRange(dnsOffset, dnsOffset + dnsLength)
+        val domain = readQuestionName(query)?.trimEnd('.')?.lowercase() ?: return
+        val response = if (isBlocked(domain)) blockedResponse(query) else forwardDns(query)
+        if (response == null || response.size > 60000) return
+        val reply = buildIpv4UdpReply(packet, ihl, udpOffset, response)
+        output.write(reply)
+    }
+
+    private fun forwardDns(query: ByteArray): ByteArray? {
+        var socket: DatagramSocket? = null
+        return try {
+            socket = DatagramSocket()
+            if (!protect(socket)) throw IllegalStateException("Could not protect upstream DNS socket")
+            socket.soTimeout = 3500
+            val server = InetAddress.getByName(UPSTREAM_DNS)
+            socket.send(DatagramPacket(query, query.size, server, 53))
+            val buffer = ByteArray(4096)
+            val reply = DatagramPacket(buffer, buffer.size)
+            socket.receive(reply)
+            buffer.copyOf(reply.length)
+        } catch (e: SocketTimeoutException) {
+            Log.w(TAG, "Upstream DNS timed out")
+            null
+        } catch (e: Exception) {
+            Log.w(TAG, "Upstream DNS failed", e)
+            null
+        } finally {
+            socket?.close()
+        }
+    }
+
+    private fun isBlocked(domain: String): Boolean =
+        blockedDomains.any { domain == it || domain.endsWith(".$it") }
+
+    private fun blockedResponse(query: ByteArray): ByteArray {
+        val response = query.copyOf()
+        val flags = u16(response, 2)
+        put16(response, 2, (flags or 0x8000 or 0x0080 or 0x0003) and 0xfffb)
+        put16(response, 6, 0)
+        put16(response, 8, 0)
+        put16(response, 10, 0)
+        return response
+    }
+
+    private fun buildIpv4UdpReply(
+        request: ByteArray,
+        ipHeaderLength: Int,
+        udpOffset: Int,
+        dns: ByteArray
+    ): ByteArray {
+        val totalLength = ipHeaderLength + 8 + dns.size
+        val result = ByteArray(totalLength)
+        request.copyInto(result, 0, 0, ipHeaderLength)
+        // Swap IPv4 source and destination.
+        for (i in 0..3) {
+            result[12 + i] = request[16 + i]
+            result[16 + i] = request[12 + i]
+        }
+        put16(result, 2, totalLength)
+        result[8] = 64
+        result[10] = 0; result[11] = 0
+        put16(result, 10, ipv4Checksum(result, ipHeaderLength))
+        val sourcePort = u16(request, udpOffset + 2)
+        val destinationPort = u16(request, udpOffset)
+        put16(result, ipHeaderLength, sourcePort)
+        put16(result, ipHeaderLength + 2, destinationPort)
+        put16(result, ipHeaderLength + 4, 8 + dns.size)
+        put16(result, ipHeaderLength + 6, 0)
+        dns.copyInto(result, ipHeaderLength + 8)
+        return result
+    }
+
+    private fun readQuestionName(dns: ByteArray): String? {
+        if (dns.size < 17 || u16(dns, 4) < 1) return null
+        var p = 12
+        val labels = ArrayList<String>()
+        while (p < dns.size) {
+            val size = dns[p++].toInt() and 0xff
+            if (size == 0) break
+            if ((size and 0xc0) != 0 || size > 63 || p + size > dns.size) return null
+            labels += String(dns, p, size, Charsets.US_ASCII)
+            p += size
+        }
+        if (labels.isEmpty() || p + 4 > dns.size) return null
+        return labels.joinToString(".")
+    }
+
+    private fun refreshBlocklist() {
+        try {
+            val connection = URL(BLOCKLIST_URL).openConnection()
+            connection.connectTimeout = 7000
+            connection.readTimeout = 12000
+            connection.setRequestProperty("User-Agent", "MINDFUL-Adult-Protection/1.0")
+            val downloaded = connection.getInputStream().bufferedReader().useLines { lines ->
+                lines.map { it.trim().lowercase() }
+                    .filter { it.isNotEmpty() && !it.startsWith("#") && !it.startsWith("!") && !it.contains(' ') && it.contains('.') }
+                    .map { it.removePrefix("||").removePrefix("0.0.0.0").trim().trimStart('.') }
+                    .filter { it.matches(Regex("[a-z0-9.-]+")) && !it.startsWith(".") }
+                    .toSet()
+            }
+            if (downloaded.isNotEmpty()) blockedDomains = starterDomains + downloaded
+            Log.i(TAG, "Loaded ${blockedDomains.size} adult domains")
+        } catch (e: Exception) {
+            Log.w(TAG, "Using bundled starter blocklist; update failed", e)
+        }
+    }
+
+    private fun buildNotification(): Notification {
+        val manager = getSystemService(NotificationManager::class.java)
+        if (Build.VERSION.SDK_INT >= 26) {
+            manager.createNotificationChannel(
+                NotificationChannel(CHANNEL_ID, "MINDFUL Adult Protection", NotificationManager.IMPORTANCE_LOW)
+            )
+        }
+        val builder = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this, CHANNEL_ID)
+            else @Suppress("DEPRECATION") Notification.Builder(this)
+        return builder.setSmallIcon(android.R.drawable.ic_lock_lock)
+            .setContentTitle("MINDFUL protection is active")
+            .setContentText("Adult-domain DNS filtering is running.")
+            .setOngoing(true)
+            .build()
+    }
+
+    override fun onDestroy() {
+        running.set(false)
+        active = false
+        try { tunnel?.close() } catch (_: Exception) {}
+        tunnel = null
+        executor.shutdownNow()
+        super.onDestroy()
+    }
+
+    override fun onRevoke() {
+        active = false
+        stopSelf()
+        super.onRevoke()
+    }
+
+    companion object {
+        const val ACTION_START = "com.mindful.app.action.START_ADULT_PROTECTION"
+        const val ACTION_STOP = "com.mindful.app.action.STOP_ADULT_PROTECTION"
+        const val VPN_ADDRESS = "10.111.222.1"
+        private const val UPSTREAM_DNS = "1.1.1.1"
+        private const val BLOCKLIST_URL = "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/domains/porn.txt"
+        private const val CHANNEL_ID = "mindful_adult_protection"
+        private const val NOTIFICATION_ID = 554
+        private const val TAG = "MindfulAdultVPN"
+        @Volatile var active: Boolean = false
+            private set
+
+        private val starterDomains = setOf(
+            "pornhub.com", "xvideos.com", "xnxx.com", "xhamster.com",
+            "redtube.com", "youporn.com", "tube8.com", "spankbang.com",
+            "chaturbate.com", "onlyfans.com", "brazzers.com", "naughtyamerica.com",
+            "adultfriendfinder.com", "literotica.com", "rule34.xxx"
+        )
+
+        private fun u16(data: ByteArray, offset: Int): Int =
+            ((data[offset].toInt() and 0xff) shl 8) or (data[offset + 1].toInt() and 0xff)
+
+        private fun put16(data: ByteArray, offset: Int, value: Int) {
+            data[offset] = (value ushr 8).toByte()
+            data[offset + 1] = value.toByte()
+        }
+
+        private fun ipv4Checksum(data: ByteArray, length: Int): Int {
+            var sum = 0L
+            var i = 0
+            while (i < length) {
+                sum += u16(data, i)
+                i += 2
+            }
+            while ((sum ushr 16) != 0L) sum = (sum and 0xffff) + (sum ushr 16)
+            return sum.inv().toInt() and 0xffff
+        }
+    }
+}
