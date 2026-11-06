@@ -107,6 +107,7 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+        window.decorView.post { startProtectionSetupIfNeeded() }
     }
 
     override fun onResume() {
@@ -114,6 +115,16 @@ class MainActivity : ComponentActivity() {
         refreshUsage()
         refreshOverlayState()
         refreshAdultProtectionState()
+    }
+
+    private fun startProtectionSetupIfNeeded() {
+        val prefs = getSharedPreferences("mindful_protection", MODE_PRIVATE)
+        if (VpnService.prepare(this) == null) {
+            startAdultProtectionService()
+        } else if (!prefs.getBoolean("permission_prompted", false)) {
+            prefs.edit().putBoolean("permission_prompted", true).apply()
+            requestAdultProtection()
+        }
     }
 
     private fun refreshAdultProtectionState() {
@@ -140,7 +151,10 @@ class MainActivity : ComponentActivity() {
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
         if (requestCode == REQUEST_ADULT_VPN) {
-            if (resultCode == RESULT_OK) startAdultProtectionService()
+            if (resultCode == RESULT_OK) {
+                getSharedPreferences("mindful_protection", MODE_PRIVATE).edit().putBoolean("permission_granted", true).apply()
+                startAdultProtectionService()
+            }
             refreshAdultProtectionState()
         }
     }
