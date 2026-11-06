@@ -56,13 +56,13 @@ import java.util.Date
 import java.util.Locale
 import kotlinx.coroutines.delay
 
-private val Ink = Color(0xFF10251E)
-private val Forest = Color(0xFF17392D)
-private val Leaf = Color(0xFF28785D)
-private val Mint = Color(0xFF9BE0BC)
-private val CanvasColor = Color(0xFFF5F7F3)
-private val Muted = Color(0xFF84918A)
-private val Line = Color(0xFFE7ECE7)
+private val Ink = Color(0xFFF5F5F7)
+private val Forest = Color(0xFF1C1C1E)
+private val Leaf = Color(0xFF0A84FF)
+private val Mint = Color(0xFF30D158)
+private val CanvasColor = Color(0xFF000000)
+private val Muted = Color(0xFF98989D)
+private val Line = Color(0xFF38383A)
 private val SocialPackages = setOf(
     "com.facebook.katana", "com.instagram.android", "com.zhiliaoapp.musically",
     "com.google.android.youtube", "com.twitter.android", "com.snapchat.android",
@@ -376,11 +376,11 @@ private fun HomeScreen(
     val progress = (trackedMinutes.toFloat() / goalMinutes.coerceAtLeast(1)).coerceIn(0f, 1f)
     val date = SimpleDateFormat("EEEE, d MMM", Locale.getDefault()).format(Date())
     val remaining = (goalMinutes - trackedMinutes).coerceAtLeast(0)
-    val dark = Color(0xFF061712)
-    val panel = Color(0xFF102820)
-    val soft = Color(0xFF9BB9AA)
+    val dark = Color(0xFF000000)
+    val panel = Color(0xFF1C1C1E)
+    val soft = Color(0xFF98989D)
     Column(
-        Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF0D2921), dark))).verticalScroll(rememberScrollState()).padding(horizontal = 21.dp, vertical = 17.dp),
+        Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF000000), dark))).verticalScroll(rememberScrollState()).padding(horizontal = 21.dp, vertical = 17.dp),
         verticalArrangement = Arrangement.spacedBy(19.dp)
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
@@ -388,19 +388,19 @@ private fun HomeScreen(
                 Text("MINDFUL", color = Color.White, fontSize = 23.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp)
                 Text(date.uppercase(Locale.getDefault()), color = soft, fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.8.sp)
             }
-            Box(Modifier.size(39.dp).clip(CircleShape).border(1.dp, Color(0xFF42695A), CircleShape).background(Color(0xFF17372C)), contentAlignment = Alignment.Center) {
+            Box(Modifier.size(39.dp).clip(CircleShape).border(1.dp, Color(0xFF38383A), CircleShape).background(Color(0xFF1C1C1E)), contentAlignment = Alignment.Center) {
                 Text("M", color = Mint, fontSize = 17.sp, fontWeight = FontWeight.ExtraBold)
             }
         }
         Column(
             Modifier.fillMaxWidth().clip(RoundedCornerShape(30.dp))
-                .background(Brush.radialGradient(listOf(Color(0xFF245747), Color(0xFF102B22), Color(0xFF081A15))))
-                .border(1.dp, Color(0xFF315849), RoundedCornerShape(30.dp))
+                .background(Brush.radialGradient(listOf(Color(0xFF2C2C2E), Color(0xFF1C1C1E), Color(0xFF000000))))
+                .border(1.dp, Color(0xFF38383A), RoundedCornerShape(30.dp))
                 .padding(horizontal = 18.dp, vertical = 17.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(7.dp)
         ) {
-            Text("YOUR ATTENTION, IN BALANCE", color = Color(0xFFA5CDB8), fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.8.sp)
+            Text("YOUR ATTENTION, IN BALANCE", color = Color(0xFF98989D), fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.8.sp)
             Canvas(Modifier.fillMaxWidth().height(174.dp)) {
                 val cx = size.width / 2f
                 val cy = size.height * 0.51f
@@ -425,7 +425,7 @@ private fun HomeScreen(
                 drawRoundRect(Color(0xFF020B08), topLeft = androidx.compose.ui.geometry.Offset(cx - 25f, cy + 51f), size = androidx.compose.ui.geometry.Size(50f, 8f), cornerRadius = androidx.compose.ui.geometry.CornerRadius(5f))
             }
             Text(if (hasUsageAccess) formatDuration(trackedMinutes) else "— : —", color = Color.White, fontSize = 39.sp, fontWeight = FontWeight.Light, letterSpacing = 1.sp)
-            Text("SOCIAL SCREEN TIME TODAY", color = Color(0xFF9FC8B5), fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.6.sp)
+            Text("SOCIAL SCREEN TIME TODAY", color = Color(0xFF98989D), fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.6.sp)
             if (!hasUsageAccess) {
                 Button(onClick = onEnableAccess, modifier = Modifier.fillMaxWidth().padding(top = 8.dp).height(48.dp), shape = RoundedCornerShape(16.dp), colors = ButtonDefaults.buttonColors(containerColor = Mint, contentColor = dark)) { Text("Connect screen time  →", fontWeight = FontWeight.Bold) }
             } else {
@@ -433,32 +433,32 @@ private fun HomeScreen(
             }
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Column(Modifier.weight(1f).clip(RoundedCornerShape(20.dp)).background(panel).border(1.dp, Color(0xFF25483B), RoundedCornerShape(20.dp)).padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            Column(Modifier.weight(1f).clip(RoundedCornerShape(20.dp)).background(panel).border(1.dp, Color(0xFF38383A), RoundedCornerShape(20.dp)).padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                 Text("DAILY GOAL", color = soft, fontSize = 8.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp)
                 Text(formatGoal(goalMinutes), color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
                 Text("Your intention", color = soft, fontSize = 10.sp)
             }
-            Column(Modifier.weight(1f).clip(RoundedCornerShape(20.dp)).background(panel).border(1.dp, Color(0xFF25483B), RoundedCornerShape(20.dp)).padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            Column(Modifier.weight(1f).clip(RoundedCornerShape(20.dp)).background(panel).border(1.dp, Color(0xFF38383A), RoundedCornerShape(20.dp)).padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                 Text("FOCUS METER", color = soft, fontSize = 8.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp)
                 Text(if (hasUsageAccess) "${(progress * 100).toInt()}%" else "—", color = Mint, fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
                 Text(if (hasUsageAccess) "of daily limit used" else "Connect to calculate", color = soft, fontSize = 10.sp)
             }
-            Column(Modifier.weight(1f).clip(RoundedCornerShape(20.dp)).background(panel).border(1.dp, Color(0xFF25483B), RoundedCornerShape(20.dp)).padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            Column(Modifier.weight(1f).clip(RoundedCornerShape(20.dp)).background(panel).border(1.dp, Color(0xFF38383A), RoundedCornerShape(20.dp)).padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                 Text("TIME LEFT", color = soft, fontSize = 8.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp)
                 Text(if (hasUsageAccess) formatDuration(remaining) else "—", color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.SemiBold)
                 Text("until your goal", color = soft, fontSize = 10.sp)
             }
         }
-        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(23.dp)).background(Color(0xFF102820)).border(1.dp, Color(0xFF55A982), RoundedCornerShape(23.dp)).padding(17.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(23.dp)).background(Color(0xFF102820)).border(1.dp, Color(0xFF0A84FF), RoundedCornerShape(23.dp)).padding(17.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("ADULT CONTENT PROTECTION", color = Mint, fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp)
             Text("Block known adult domains across apps using private DNS filtering.", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
             Text(if (adultProtectionActive) "VPN permission granted · filtering service running" else "Not active · one-time Android VPN approval required", color = Color(0xFF9BB9AA), fontSize = 11.sp)
-            Button(onClick = onEnableAdultProtection, enabled = !adultProtectionActive, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = Mint, contentColor = Color(0xFF061712), disabledContainerColor = Color(0xFF315849), disabledContentColor = Color.White)) {
+            Button(onClick = onEnableAdultProtection, enabled = !adultProtectionActive, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = Mint, contentColor = Color(0xFF061712), disabledContainerColor = Color(0xFF38383A), disabledContentColor = Color.White)) {
                 Text(if (adultProtectionActive) "Protection is active" else "Enable adult protection", fontWeight = FontWeight.Bold)
             }
             Text("DNS filtering covers known domains; it cannot guarantee removal of explicit posts inside every social-media feed.", color = Color(0xFF9BB9AA), fontSize = 10.sp, lineHeight = 15.sp)
         }
-        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(23.dp)).background(Color(0xFF102820)).border(1.dp, Color(0xFF315849), RoundedCornerShape(23.dp)).padding(17.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(23.dp)).background(Color(0xFF102820)).border(1.dp, Color(0xFF38383A), RoundedCornerShape(23.dp)).padding(17.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("FLOATING MINDFUL ASSISTANT", color = Mint, fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp)
             Text("See your screen-time counter while using other apps.", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
             Text(if (overlayEnabled) "Assistant is enabled. You can turn it off anytime." else if (overlayAllowed) "Overlay permission is ready." else "Allow display over other apps to show the floating counter.", color = Color(0xFF9BB9AA), fontSize = 11.sp)
@@ -466,7 +466,7 @@ private fun HomeScreen(
                 Text(if (overlayEnabled) "Turn off floating assistant" else if (overlayAllowed) "Start floating assistant" else "Allow floating assistant", fontWeight = FontWeight.Bold)
             }
         }
-        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(23.dp)).background(panel).border(1.dp, Color(0xFF25483B), RoundedCornerShape(23.dp)).padding(17.dp), verticalArrangement = Arrangement.spacedBy(13.dp)) {
+        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(23.dp)).background(panel).border(1.dp, Color(0xFF38383A), RoundedCornerShape(23.dp)).padding(17.dp), verticalArrangement = Arrangement.spacedBy(13.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     Text("Your daily intention", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
@@ -477,13 +477,13 @@ private fun HomeScreen(
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf(120, 150, 180, 240).forEach { value ->
                     val selected = goalMinutes == value
-                    Box(Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).background(if (selected) Color(0xFFB5F2D2) else Color(0xFF1B3A2F)).clickable { onGoalChange(value) }.padding(vertical = 11.dp), contentAlignment = Alignment.Center) {
+                    Box(Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).background(if (selected) Color(0xFFB5F2D2) else Color(0xFF2C2C2E)).clickable { onGoalChange(value) }.padding(vertical = 11.dp), contentAlignment = Alignment.Center) {
                         Text(formatGoal(value), color = if (selected) dark else Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                     }
                 }
             }
         }
-        Text("A little less scrolling. A little more living.", color = Color(0xFF78998A), fontSize = 10.sp, modifier = Modifier.align(Alignment.CenterHorizontally).padding(bottom = 7.dp))
+        Text("A little less scrolling. A little more living.", color = Color(0xFF98989D), fontSize = 10.sp, modifier = Modifier.align(Alignment.CenterHorizontally).padding(bottom = 7.dp))
     }
 }
 
@@ -496,17 +496,17 @@ private fun InsightsScreen(
     goalMinutes: Int,
     onEnableAccess: () -> Unit
 ) {
-    val dark = Color(0xFF061712)
-    val soft = Color(0xFF9BB9AA)
+    val dark = Color(0xFF000000)
+    val soft = Color(0xFF98989D)
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(22.dp), verticalArrangement = Arrangement.spacedBy(17.dp)) {
         ScreenHeading("Digital Monitor", "See how much time you spend in every app, day by day.")
-        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(27.dp)).background(Brush.linearGradient(listOf(Color(0xFF214B3A), Ink))).padding(22.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("TOTAL APP TIME TODAY", color = Color(0xFFB9D9C7), fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.3.sp)
+        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(27.dp)).background(Brush.linearGradient(listOf(Color(0xFF2C2C2E), Color(0xFF1C1C1E)))).padding(22.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("TOTAL APP TIME TODAY", color = Color(0xFF98989D), fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.3.sp)
             Text(if (hasUsageAccess) formatDuration(trackedMinutes) else "Not connected", color = Color.White, fontSize = 38.sp, fontWeight = FontWeight.Bold)
-            Text(if (hasUsageAccess) "Combined foreground time across your launchable apps." else "Connect usage access to begin seeing your daily total.", color = Color(0xFFC2D7CB), fontSize = 12.sp, lineHeight = 18.sp)
+            Text(if (hasUsageAccess) "Combined foreground time across your launchable apps." else "Connect usage access to begin seeing your daily total.", color = Color(0xFFB0B0B5), fontSize = 12.sp, lineHeight = 18.sp)
             if (!hasUsageAccess) Button(onClick = onEnableAccess, colors = ButtonDefaults.buttonColors(containerColor = Mint, contentColor = Ink)) { Text("Connect screen time", fontWeight = FontWeight.Bold) }
         }
-        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(23.dp)).background(Color.White).padding(18.dp), verticalArrangement = Arrangement.spacedBy(13.dp)) {
+        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(23.dp)).background(Color(0xFF1C1C1E)).padding(18.dp), verticalArrangement = Arrangement.spacedBy(13.dp)) {
             Text("APP BREAKDOWN", color = Leaf, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.3.sp)
             if (!hasUsageAccess) {
                 Text("Connect usage access to see your app rankings.", color = Muted, fontSize = 12.sp)
@@ -520,8 +520,8 @@ private fun InsightsScreen(
                             Text(app.label, color = Ink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                             Text(formatDuration(app.minutes), color = Leaf, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                         }
-                        Box(Modifier.fillMaxWidth().height(9.dp).clip(RoundedCornerShape(20.dp)).background(Color(0xFFE9EFEA))) {
-                            Box(Modifier.fillMaxWidth(app.minutes.toFloat() / maxMinutes).height(9.dp).clip(RoundedCornerShape(20.dp)).background(Brush.horizontalGradient(listOf(Leaf, Color(0xFF79C9A2)))))
+                        Box(Modifier.fillMaxWidth().height(9.dp).clip(RoundedCornerShape(20.dp)).background(Color(0xFF38383A))) {
+                            Box(Modifier.fillMaxWidth(app.minutes.toFloat() / maxMinutes).height(9.dp).clip(RoundedCornerShape(20.dp)).background(Brush.horizontalGradient(listOf(Leaf, Color(0xFF30D158)))))
                         }
                     }
                 }
@@ -580,19 +580,19 @@ private fun FocusScreen(
     val timeLabel = String.format(Locale.getDefault(), "%02d:%02d", secondsLeft / 60L, secondsLeft % 60L)
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(22.dp), verticalArrangement = Arrangement.spacedBy(17.dp)) {
         ScreenHeading("Find your focus", "Give one thing your full attention. MINDFUL will keep your session on track.")
-        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(27.dp)).background(Brush.linearGradient(listOf(Color(0xFF214B3A), Ink))).padding(23.dp), verticalArrangement = Arrangement.spacedBy(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(27.dp)).background(Brush.linearGradient(listOf(Color(0xFF2C2C2E), Ink))).padding(23.dp), verticalArrangement = Arrangement.spacedBy(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Text(if (active) "FOCUS SESSION IN PROGRESS" else "YOUR NEXT FOCUS SESSION", color = Mint, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp)
             Text(if (active) timeLabel else "Ready?", color = Color.White, fontSize = 46.sp, fontWeight = FontWeight.Light, letterSpacing = 1.5.sp)
-            Text(if (active) "Stay present. One task at a time." else "Choose a duration and begin when you're ready.", color = Color(0xFFC2D7CB), fontSize = 13.sp)
+            Text(if (active) "Stay present. One task at a time." else "Choose a duration and begin when you're ready.", color = Color(0xFFB0B0B5), fontSize = 13.sp)
             if (active) {
-                Button(onClick = onStopFocus, modifier = Modifier.fillMaxWidth().height(50.dp), colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFFD7CE), contentColor = Color(0xFF421B14))) {
+                Button(onClick = onStopFocus, modifier = Modifier.fillMaxWidth().height(50.dp), colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFF453A), contentColor = Color(0xFFFFFFFF))) {
                     Text("End focus session", fontWeight = FontWeight.Bold)
                 }
             } else {
                 Text("No session running", color = Color(0xFF9BB9AA), fontSize = 11.sp)
             }
         }
-        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(Color.White).padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(Color(0xFF1C1C1E)).padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("DISTRACTION BLOCKER", color = Leaf, fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
             Text("Facebook · TikTok · Instagram", color = Ink, fontSize = 16.sp, fontWeight = FontWeight.Bold)
             Text(
@@ -614,7 +614,7 @@ private fun FocusScreen(
                 val label = if (minutes == 60) "1h" else if (minutes == 90) "1.5h" else minutes.toString() + "m"
                 Column(
                     Modifier.weight(1f).clip(RoundedCornerShape(16.dp))
-                        .background(if (active) Color(0xFFECEFEB) else Color.White)
+                        .background(if (active) Color(0xFF2C2C2E) else Color.White)
                         .border(1.dp, if (!active) Leaf.copy(alpha = 0.35f) else Line, RoundedCornerShape(16.dp))
                         .clickable(enabled = !active) { onStartFocus(minutes) }.padding(vertical = 17.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -625,7 +625,7 @@ private fun FocusScreen(
                 }
             }
         }
-        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(Color.White).padding(18.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(Color(0xFF1C1C1E)).padding(18.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
             Text("YOUR DAILY INTENTION", color = Leaf, fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
             Text(formatGoal(goalMinutes), color = Ink, fontSize = 27.sp, fontWeight = FontWeight.Bold)
             Text("Your social-app screen-time goal. Focus sessions are separate from this daily limit.", color = Muted, fontSize = 11.sp, lineHeight = 16.sp)
@@ -644,13 +644,13 @@ private fun AccountScreen(hasUsageAccess: Boolean, onEnableAccess: () -> Unit, o
         ScreenHeading("Your MINDFUL space", "Your wellbeing dashboard stays on this device. No account required.")
         Column(
             Modifier.fillMaxWidth().clip(RoundedCornerShape(26.dp))
-                .background(Brush.linearGradient(listOf(Color(0xFF214B3A), Ink)))
+                .background(Brush.linearGradient(listOf(Color(0xFF2C2C2E), Ink)))
                 .padding(22.dp),
             verticalArrangement = Arrangement.spacedBy(9.dp)
         ) {
             Text("PERSONAL MODE", color = Mint, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp)
             Text("Welcome to MINDFUL.", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
-            Text("No login, password, or account creation. Open the app and focus on building healthier habits.", color = Color(0xFFC2D7CB), fontSize = 13.sp, lineHeight = 19.sp)
+            Text("No login, password, or account creation. Open the app and focus on building healthier habits.", color = Color(0xFFB0B0B5), fontSize = 13.sp, lineHeight = 19.sp)
         }
         InfoTile(
             "Screen-time permission",
@@ -681,7 +681,7 @@ private fun ScreenHeading(title: String, subtitle: String) {
 
 @androidx.compose.runtime.Composable
 private fun InfoTile(title: String, value: String, detail: String) {
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(21.dp)).background(Color.White).padding(18.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(21.dp)).background(Color(0xFF1C1C1E)).padding(18.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
         Text(title.uppercase(Locale.getDefault()), color = Leaf, fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
         Text(value, color = Ink, fontSize = 17.sp, fontWeight = FontWeight.Bold)
         Text(detail, color = Muted, fontSize = 11.sp, lineHeight = 17.sp)
@@ -699,13 +699,13 @@ private fun BottomNavigation(selectedTab: String, onSelect: (String) -> Unit) {
         tabs.forEach { (label, symbol) ->
             val selected = selectedTab == label
             Column(
-                Modifier.weight(1f).clip(RoundedCornerShape(16.dp)).background(if (selected) Color(0xFF1C4032) else Color.Transparent)
+                Modifier.weight(1f).clip(RoundedCornerShape(16.dp)).background(if (selected) Color(0xFF2C2C2E) else Color.Transparent)
                     .clickable { onSelect(label) }.padding(vertical = 7.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(2.dp)
             ) {
-                Text(symbol, color = if (selected) Mint else Color(0xFF78998A), fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                Text(label, color = if (selected) Mint else Color(0xFF78998A), fontSize = 9.sp, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium)
+                Text(symbol, color = if (selected) Mint else Color(0xFF98989D), fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                Text(label, color = if (selected) Mint else Color(0xFF98989D), fontSize = 9.sp, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium)
             }
         }
     }
