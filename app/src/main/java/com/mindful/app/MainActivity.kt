@@ -398,9 +398,11 @@ class MainActivity : ComponentActivity() {
         val launchableApps = packageManager.getInstalledApplications(0)
             .filter { it.packageName != packageName && packageManager.getLaunchIntentForPackage(it.packageName) != null }
         val trackedPackages = launchableApps.mapTo(hashSetOf()) { it.packageName }
+        val totalMinutes = trackedPackages.sumOf { todayStats[it]?.totalTimeInForeground ?: 0L } / 60_000L
         val apps = launchableApps.mapNotNull { app ->
-            val minutes = (todayStats[app.packageName]?.totalTimeInForeground ?: 0L) / 60_000L
-            if (minutes > 0L) {
+            val appMillis = todayStats[app.packageName]?.totalTimeInForeground ?: 0L
+            val minutes = (appMillis + 30_000L) / 60_000L
+            if (appMillis >= 30_000L) {
                 val label = packageManager.getApplicationLabel(app).toString()
                 val category = when (app.category) {
                     android.content.pm.ApplicationInfo.CATEGORY_GAME -> "Games"
@@ -414,7 +416,6 @@ class MainActivity : ComponentActivity() {
                 AppUsage(app.packageName, label, minutes, openCounts[app.packageName] ?: 0, category)
             } else null
         }.sortedByDescending { it.minutes }
-        val totalMinutes = apps.sumOf { it.minutes }
 
         val monthStart = Calendar.getInstance().apply {
             set(Calendar.DAY_OF_MONTH, 1)
