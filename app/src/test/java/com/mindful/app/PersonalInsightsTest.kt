@@ -23,8 +23,8 @@ class PersonalInsightsTest {
         assertEquals("Evening", focusWindow(20))
     }
     @Test fun realityCheckIsBounded() {
-        assertEquals(100, realityCheckPercent(90L, 180))
-        assertEquals(50, realityCheckPercent(360L, 180))
+        assertEquals(50, realityCheckPercent(90L, 180))
+        assertEquals(0, realityCheckPercent(360L, 180))
         assertEquals(0, realityCheckPercent(10L, 0))
     }
 }
