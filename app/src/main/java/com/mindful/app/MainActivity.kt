@@ -160,6 +160,8 @@ class MainActivity : ComponentActivity() {
         refreshAdultProtectionState()
         refreshFocusState()
         refreshFocusBlockingState()
+        goalMinutes = getSharedPreferences(SilentGuardianWorker.PREFS, MODE_PRIVATE)
+            .getInt(SilentGuardianWorker.KEY_GOAL_MINUTES, goalMinutes)
         silentGuardianEnabled = getSharedPreferences(SilentGuardianWorker.PREFS, MODE_PRIVATE)
             .getBoolean(SilentGuardianWorker.KEY_ENABLED, false)
         silentGuardianPermissionGranted = hasNotificationPermission()
@@ -213,7 +215,6 @@ class MainActivity : ComponentActivity() {
         silentGuardianPermissionGranted = hasNotificationPermission()
         silentGuardianEnabled = getSharedPreferences(SilentGuardianWorker.PREFS, MODE_PRIVATE)
             .getBoolean(SilentGuardianWorker.KEY_ENABLED, false)
-        if (silentGuardianEnabled && silentGuardianPermissionGranted) scheduleSilentGuardian()
     }
 
     private fun hasNotificationPermission(): Boolean {
