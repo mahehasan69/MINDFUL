@@ -265,7 +265,7 @@ class MainActivity : ComponentActivity() {
         val request = PeriodicWorkRequestBuilder<SilentGuardianWorker>(15, TimeUnit.MINUTES).build()
         workManager.enqueueUniquePeriodicWork(
             SilentGuardianWorker.UNIQUE_WORK_NAME,
-            ExistingPeriodicWorkPolicy.UPDATE,
+            ExistingPeriodicWorkPolicy.KEEP,
             request
         )
     }
