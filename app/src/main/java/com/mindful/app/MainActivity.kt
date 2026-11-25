@@ -397,6 +397,7 @@ class MainActivity : ComponentActivity() {
         }
         val launchableApps = packageManager.getInstalledApplications(0)
             .filter { it.packageName != packageName && packageManager.getLaunchIntentForPackage(it.packageName) != null }
+        val trackedPackages = launchableApps.mapTo(hashSetOf()) { it.packageName }
         val apps = launchableApps.mapNotNull { app ->
             val minutes = (todayStats[app.packageName]?.totalTimeInForeground ?: 0L) / 60_000L
             if (minutes > 0L) {
@@ -426,6 +427,7 @@ class MainActivity : ComponentActivity() {
         val monthDays = Calendar.getInstance().get(Calendar.DAY_OF_MONTH)
         for (day in 1..monthDays) monthMap[day.toString()] = 0L
         dailyStats.forEach { stat ->
+            if (stat.packageName !in trackedPackages) return@forEach
             val dayKey = monthFormatter.format(Date(stat.firstTimeStamp))
             if (monthMap.containsKey(dayKey)) monthMap[dayKey] = (monthMap[dayKey] ?: 0L) + stat.totalTimeInForeground
         }
@@ -437,6 +439,7 @@ class MainActivity : ComponentActivity() {
         var currentPackage: String? = null
         var currentStart = 0L
         fun addHourly(from: Long, to: Long) {
+            if (currentPackage !in trackedPackages) return
             var cursor = from
             while (cursor < to) {
                 val cal = Calendar.getInstance().apply { timeInMillis = cursor }
@@ -472,66 +475,32 @@ class MainActivity : ComponentActivity() {
         }
 
         val weekStart = Calendar.getInstance().apply {
-            set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0)
-            set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
+            set(Calendar.HOUR_OF_DAY, 0)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
             add(Calendar.DAY_OF_YEAR, -6)
         }.timeInMillis
-        val dayTotals = linkedMapOf<String, Long>()
         val dayFormatter = SimpleDateFormat("yyyyMMdd", Locale.US)
         val dayLabels = SimpleDateFormat("EEE", Locale.getDefault())
-        val dayCalendar = Calendar.getInstance()
+        val weekMap = linkedMapOf<String, Long>()
         repeat(7) { offset ->
             val day = Calendar.getInstance().apply {
                 timeInMillis = weekStart
                 add(Calendar.DAY_OF_YEAR, offset)
             }
-            dayTotals[dayFormatter.format(day.time)] = 0L
+            weekMap[dayFormatter.format(day.time)] = 0L
         }
-        val events = manager.queryEvents(weekStart, now)
-        val event = android.app.usage.UsageEvents.Event()
-        var activePackage: String? = null
-        var activeSince = 0L
-        fun addForegroundTime(pkg: String?, from: Long, to: Long) {
-            if (pkg == packageName || to <= from) return
-            var cursor = from
-            while (cursor < to) {
-                dayCalendar.timeInMillis = cursor
-                dayCalendar.set(Calendar.HOUR_OF_DAY, 0)
-                dayCalendar.set(Calendar.MINUTE, 0)
-                dayCalendar.set(Calendar.SECOND, 0)
-                dayCalendar.set(Calendar.MILLISECOND, 0)
-                val nextDay = dayCalendar.timeInMillis + 86_400_000L
-                val end = minOf(to, nextDay)
-                val key = dayFormatter.format(Date(cursor))
-                if (dayTotals.containsKey(key)) dayTotals[key] = (dayTotals[key] ?: 0L) + (end - cursor)
-                cursor = end
-            }
+        val weekDailyStats = manager.queryUsageStats(UsageStatsManager.INTERVAL_DAILY, weekStart, now)
+        weekDailyStats.forEach { stat ->
+            if (stat.packageName !in trackedPackages) return@forEach
+            val key = dayFormatter.format(Date(stat.firstTimeStamp))
+            if (weekMap.containsKey(key)) weekMap[key] = (weekMap[key] ?: 0L) + stat.totalTimeInForeground
         }
-        while (events.hasNextEvent()) {
-            events.getNextEvent(event)
-            val type = event.eventType
-            val isForeground = type == android.app.usage.UsageEvents.Event.ACTIVITY_RESUMED ||
-                type == android.app.usage.UsageEvents.Event.MOVE_TO_FOREGROUND
-            val isBackground = type == android.app.usage.UsageEvents.Event.ACTIVITY_PAUSED ||
-                type == android.app.usage.UsageEvents.Event.MOVE_TO_BACKGROUND
-            if (isForeground) {
-                if (activePackage != null && activePackage != event.packageName) {
-                    addForegroundTime(activePackage, activeSince, event.timeStamp)
-                }
-                activePackage = event.packageName
-                activeSince = event.timeStamp
-            } else if (isBackground && activePackage == event.packageName) {
-                addForegroundTime(activePackage, activeSince, event.timeStamp)
-                activePackage = null
-                activeSince = 0L
-            }
-        }
-        if (activePackage != null) addForegroundTime(activePackage, activeSince, now)
-        val weekly = dayTotals.map { (key, millis) ->
+        val weekly = weekMap.map { (key, millis) ->
             val date = dayFormatter.parse(key) ?: Date()
             DayUsage(dayLabels.format(date), millis / 60_000L)
-        }
-    
+        }    
         return UsageSnapshot(true, totalMinutes, apps, weekly, monthly, hourly)
     }
 
