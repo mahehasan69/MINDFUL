@@ -610,6 +610,7 @@ private fun MindfulApp(
                 when (tab) {
                     "Today" -> HomeScreen(hasUsageAccess, trackedMinutes, goalMinutes, onEnableAccess, onRefresh, onGoalChange, overlayAllowed, overlayEnabled, adultProtectionActive, onEnableAdultProtection, onEnableOverlay, onDisableOverlay)
                     "Digital Monitor" -> InsightsScreen(hasUsageAccess, trackedMinutes, appUsage, weeklyUsage, monthlyUsage, hourlyUsage, goalMinutes, onEnableAccess, onRefresh, onExportCsv, onExportPdf)
+                    "Digital Twin" -> DigitalTwinScreen(hasUsageAccess, trackedMinutes, appUsage, weeklyUsage, hourlyUsage, goalMinutes)
                     "Focus" -> FocusScreen(goalMinutes, onGoalChange, focusEndTime, focusBlockingReady, onEnableFocusBlocking, onStartFocus, onStopFocus)
                     "Website Lock" -> WebsiteLockScreen(websiteLockCount, adultProtectionActive, onLockWebsite)
                     else -> AccountScreen(hasUsageAccess, onEnableAccess, onRefresh)
@@ -1301,19 +1302,25 @@ private fun InfoTile(title: String, value: String, detail: String) {
 
 @androidx.compose.runtime.Composable
 private fun BottomNavigation(selectedTab: String, onSelect: (String) -> Unit) {
-    val tabs = listOf("Today" to "⌂", "Digital Monitor" to "◷", "Focus" to "◎", "Website Lock" to "⊘", "You" to "◌")
+    val tabs = listOf("Today" to "⌂", "Insights" to "◷", "Twin" to "✧", "Focus" to "◎", "Lock" to "⊘", "You" to "◌")
     Row(
         Modifier.fillMaxWidth().background(Color(0xFF111114)).border(1.dp, Color(0xFF303036)).padding(horizontal = 12.dp, vertical = 9.dp),
         horizontalArrangement = Arrangement.SpaceAround,
         verticalAlignment = Alignment.CenterVertically
     ) {
         tabs.forEach { (label, symbol) ->
-            val selected = selectedTab == label
+            val tabKey = when (label) {
+                "Insights" -> "Digital Monitor"
+                "Twin" -> "Digital Twin"
+                "Lock" -> "Website Lock"
+                else -> label
+            }
+            val selected = selectedTab == tabKey
             val tabBackground by animateColorAsState(if (selected) Color(0xFF2C2C2E) else Color.Transparent, tween(220), label = "tab_background")
             val tabTint by animateColorAsState(if (selected) Mint else Color(0xFF98989D), tween(220), label = "tab_tint")
             Column(
                 Modifier.weight(1f).clip(RoundedCornerShape(16.dp)).background(tabBackground)
-                    .clickable { onSelect(label) }.padding(vertical = 7.dp),
+                    .clickable { onSelect(tabKey) }.padding(vertical = 7.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(2.dp)
             ) {
@@ -1321,6 +1328,159 @@ private fun BottomNavigation(selectedTab: String, onSelect: (String) -> Unit) {
                 Text(label, color = tabTint, fontSize = 9.sp, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium)
             }
         }
+    }
+}
+
+
+@androidx.compose.runtime.Composable
+private fun DigitalTwinScreen(
+    hasUsageAccess: Boolean,
+    trackedMinutes: Long,
+    appUsage: List<AppUsage>,
+    weeklyUsage: List<DayUsage>,
+    hourlyUsage: List<HourUsage>,
+    goalMinutes: Int
+) {
+    val accent = Color(0xFF72E2BE)
+    val soft = Color(0xFF9BA6A2)
+    val panel = Color(0xFF171F1D)
+    val categoryTotals = appUsage.groupBy { it.category }.mapValues { (_, apps) -> apps.sumOf { it.minutes } }.toList().sortedByDescending { it.second }
+    val categoryTotal = categoryTotals.sumOf { it.second }.coerceAtLeast(1L)
+    val topCategory = categoryTotals.firstOrNull()?.first ?: "Other"
+    val topApp = appUsage.firstOrNull()
+    val averageDay = if (weeklyUsage.isNotEmpty()) weeklyUsage.sumOf { it.minutes } / weeklyUsage.size else 0L
+    val strongestDay = weeklyUsage.maxByOrNull { it.minutes }
+    val peakHour = hourlyUsage.maxByOrNull { it.minutes }
+    val peakHourNumber = peakHour?.label?.toIntOrNull()
+    val rhythm = when {
+        peakHourNumber == null -> "Not enough hourly data"
+        peakHourNumber < 12 -> "Morning rhythm"
+        peakHourNumber < 17 -> "Afternoon rhythm"
+        else -> "Evening rhythm"
+    }
+    val profile = when (topCategory) {
+        "Social" -> "The Connector"
+        "Education" -> "The Curious Mind"
+        "Productivity" -> "The Builder"
+        "Entertainment" -> "The Story Seeker"
+        "Games" -> "The Challenger"
+        else -> "The Explorer"
+    }
+    val profileDetail = when (topCategory) {
+        "Social" -> "Your recorded app time leans toward conversations, communities and keeping up with people."
+        "Education" -> "Learning apps take the largest share of your recorded app time today."
+        "Productivity" -> "Your app activity is led by tools for making, planning or getting things done."
+        "Entertainment" -> "Video, audio and entertainment apps currently take the largest share."
+        "Games" -> "Games account for the largest share of your recorded app time today."
+        else -> "Your activity is spread across different kinds of apps. Your pattern is still taking shape."
+    }
+    val motion = rememberInfiniteTransition(label = "digital_twin_orbit")
+    val orbit by motion.animateFloat(0f, 360f, infiniteRepeatable(tween(22000, easing = androidx.compose.animation.core.LinearEasing)), label = "twin_orbit")
+    val breathe by motion.animateFloat(0.92f, 1.08f, infiniteRepeatable(tween(2400), repeatMode = RepeatMode.Reverse), label = "twin_breathe")
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 18.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("MINDFUL  /  DIGITAL TWIN", color = accent, fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.6.sp)
+                Text("Your digital self", color = Color.White, fontSize = 28.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.6).sp)
+                Text("A living portrait of your phone habits.", color = soft, fontSize = 12.sp)
+            }
+            Box(Modifier.size(42.dp).clip(CircleShape).background(Color(0xFF172B25)).border(1.dp, Color(0xFF365C4E), CircleShape), contentAlignment = Alignment.Center) {
+                Text("✧", color = accent, fontSize = 23.sp)
+            }
+        }
+        if (!hasUsageAccess) {
+            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(25.dp)).background(panel).border(1.dp, Color(0xFF2B3935), RoundedCornerShape(25.dp)).padding(20.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                Text("YOUR TWIN IS WAITING", color = accent, fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.3.sp)
+                Text("Connect your activity", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                Text("Allow Android usage access and MINDFUL will create a private snapshot from the activity available on this phone.", color = soft, fontSize = 12.sp, lineHeight = 18.sp)
+            }
+        } else {
+            Column(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(Brush.linearGradient(listOf(Color(0xFF183C32), Color(0xFF17211F), Color(0xFF14191B))))
+                    .border(1.dp, Color(0xFF386552), RoundedCornerShape(28.dp)).padding(18.dp),
+                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text("YOUR CURRENT DIGITAL SIGNATURE", color = Color(0xFFB8EBD7), fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp)
+                Canvas(Modifier.fillMaxWidth().height(178.dp)) {
+                    val center = androidx.compose.ui.geometry.Offset(size.width / 2f, size.height / 2f)
+                    val radius = 61f * breathe
+                    drawCircle(brush = Brush.radialGradient(listOf(Color(0xAA65DDB5), Color(0x443E9D87), Color.Transparent), center, radius * 1.8f), radius = radius * 1.8f, center = center)
+                    drawCircle(Color(0x5578E8C1), radius = radius * 1.18f, center = center, style = Stroke(width = 1.4f))
+                    drawCircle(Color(0x6678E8C1), radius = radius * 0.86f, center = center, style = Stroke(width = 1f))
+                    drawArc(color = Color(0xFF9AF3D4), startAngle = orbit, sweepAngle = 112f, useCenter = false,
+                        topLeft = androidx.compose.ui.geometry.Offset(center.x - radius * 1.32f, center.y - radius * 1.32f),
+                        size = androidx.compose.ui.geometry.Size(radius * 2.64f, radius * 2.64f), style = Stroke(width = 3f, cap = StrokeCap.Round))
+                    drawCircle(Brush.linearGradient(listOf(Color(0xFFB8FFE4), Color(0xFF37B995), Color(0xFF438DCE))), radius = radius * 0.56f, center = center)
+                    val angle = Math.toRadians(orbit.toDouble())
+                    val dot = androidx.compose.ui.geometry.Offset(center.x + cos(angle).toFloat() * radius * 1.32f, center.y + sin(angle).toFloat() * radius * 1.32f)
+                    drawCircle(Color(0xFFB8FFE4), radius = 5f, center = dot)
+                    drawCircle(Color(0x5578E8C1), radius = 11f, center = dot)
+                }
+                Text(profile.uppercase(Locale.getDefault()), color = Color.White, fontSize = 23.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.5.sp)
+                Text(profileDetail, color = Color(0xFFB5C7C0), fontSize = 11.sp, lineHeight = 17.sp)
+                Text("BASED ON YOUR RECORDED APP CATEGORIES · NOT A PERSONALITY TEST", color = Color(0xFF8FA69C), fontSize = 8.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.6.sp)
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(Modifier.weight(1f).clip(RoundedCornerShape(20.dp)).background(panel).border(1.dp, Color(0xFF2B3935), RoundedCornerShape(20.dp)).padding(15.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Text("TODAY'S ACTIVITY", color = soft, fontSize = 8.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+                    Text(formatDuration(trackedMinutes), color = Color.White, fontSize = 23.sp, fontWeight = FontWeight.SemiBold)
+                    Text("Across tracked apps", color = soft, fontSize = 10.sp)
+                }
+                Column(Modifier.weight(1f).clip(RoundedCornerShape(20.dp)).background(panel).border(1.dp, Color(0xFF2B3935), RoundedCornerShape(20.dp)).padding(15.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Text("DAILY INTENTION", color = soft, fontSize = 8.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+                    Text(formatGoal(goalMinutes), color = accent, fontSize = 23.sp, fontWeight = FontWeight.SemiBold)
+                    Text(if (trackedMinutes <= goalMinutes) "Within your goal" else "Above your goal", color = soft, fontSize = 10.sp)
+                }
+            }
+            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(23.dp)).background(panel).border(1.dp, Color(0xFF2B3935), RoundedCornerShape(23.dp)).padding(17.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("ATTENTION FINGERPRINT", color = accent, fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp)
+                Text("What shapes your day", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                if (categoryTotals.isEmpty()) {
+                    Text("Your category pattern will appear after Android records app activity.", color = soft, fontSize = 11.sp)
+                } else {
+                    categoryTotals.take(4).forEach { (name, minutes) ->
+                        val tint = when (name) {
+                            "Social" -> Color(0xFFE779A6)
+                            "Games" -> Color(0xFFFFB45E)
+                            "Education" -> Color(0xFF65DDB5)
+                            "Entertainment" -> Color(0xFF72AFFF)
+                            "Productivity" -> Color(0xFFC59BFF)
+                            else -> Color(0xFF9CA7A2)
+                        }
+                        val share = minutes.toFloat() / categoryTotal
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text(name, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                            Text("${(share * 100).toInt()}%  ·  ${formatDuration(minutes)}", color = tint, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                        Box(Modifier.fillMaxWidth().height(6.dp).clip(CircleShape).background(Color(0xFF303B37))) {
+                            Box(Modifier.fillMaxWidth(share.coerceIn(0f, 1f)).height(6.dp).clip(CircleShape).background(tint))
+                        }
+                    }
+                }
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(Modifier.weight(1f).clip(RoundedCornerShape(20.dp)).background(panel).padding(15.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Text("YOUR RHYTHM", color = accent, fontSize = 8.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+                    Text(rhythm, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                    Text(peakHour?.let { "Peak recorded hour: ${it.label}:00" } ?: "Hourly pattern is not available yet", color = soft, fontSize = 10.sp, lineHeight = 14.sp)
+                }
+                Column(Modifier.weight(1f).clip(RoundedCornerShape(20.dp)).background(panel).padding(15.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Text("WEEKLY PULSE", color = accent, fontSize = 8.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+                    Text(formatDuration(averageDay), color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold)
+                    Text("Average per day", color = soft, fontSize = 10.sp)
+                    Text(strongestDay?.let { "Highest: ${it.label}" } ?: "Building your baseline", color = soft, fontSize = 9.sp)
+                }
+            }
+            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(23.dp)).background(Color(0xFF192B25)).border(1.dp, Color(0xFF345C4C), RoundedCornerShape(23.dp)).padding(17.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                Text("MOST PRESENT APP", color = accent, fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp)
+                Text(topApp?.label ?: "Your story is just starting", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                Text(topApp?.let { "${formatDuration(it.minutes)} today · ${it.category}" } ?: "Use your phone normally and your digital twin will begin to take shape.", color = soft, fontSize = 11.sp)
+            }
+        }
+        Text("Your Digital Twin is a descriptive snapshot calculated on this device from Android usage data. It does not infer emotions, diagnose behavior, or send your activity anywhere.", color = soft, fontSize = 9.sp, lineHeight = 14.sp)
     }
 }
 
