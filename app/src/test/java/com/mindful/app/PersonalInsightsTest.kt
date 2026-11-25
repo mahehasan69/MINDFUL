@@ -22,6 +22,13 @@ class PersonalInsightsTest {
         assertEquals("Afternoon", focusWindow(14))
         assertEquals("Evening", focusWindow(20))
     }
+    @Test fun guardianAlertsUseApproachAndGoalStages() {
+        assertEquals(0, guardianAlertStage(100L, 180))
+        assertEquals(1, guardianAlertStage(144L, 180))
+        assertEquals(2, guardianAlertStage(180L, 180))
+        assertEquals(0, guardianAlertStage(20L, 0))
+        assertEquals(144L, guardianWarningThreshold(180))
+    }
     @Test fun realityCheckIsBounded() {
         assertEquals(50, realityCheckPercent(90L, 180))
         assertEquals(0, realityCheckPercent(360L, 180))
