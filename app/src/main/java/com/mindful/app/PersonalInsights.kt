@@ -3,6 +3,7 @@ package com.mindful.app
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
@@ -26,7 +27,7 @@ internal data class PersonalHour(val label: String, val minutes: Long)
 
 internal fun digitalDebtMinutes(actual: Long, goal: Int): Long = (actual - goal.coerceAtLeast(0)).coerceAtLeast(0L)
 internal fun projectedWeeklyMinutes(daily: Long): Long = daily.coerceAtLeast(0L) * 7L
-internal fun weeklyTimeSaved(current: Long, reduced: Long): Long = (current.coerceAtLeast(0L) - reduced.coerceAtLeast(0L)) * 7L
+internal fun weeklyTimeSaved(current: Long, reduced: Long): Long = (current.coerceAtLeast(0L) - reduced.coerceAtLeast(0L)).coerceAtLeast(0L) * 7L
 internal fun focusWindow(hour: Int): String = when (hour) {
     in 5..11 -> "Morning"
     in 12..16 -> "Afternoon"
@@ -36,7 +37,7 @@ internal fun focusWindow(hour: Int): String = when (hour) {
 }
 internal fun realityCheckPercent(actual: Long, goal: Int): Int =
     if (goal <= 0) if (actual <= 0) 100 else 0
-    else ((goal.toLong() * 100L) / actual.coerceAtLeast(1L)).toInt().coerceIn(0, 100)
+    else (((goal.toLong() - actual.coerceAtLeast(0L)).coerceAtLeast(0L) * 100L) / goal.toLong()).toInt().coerceIn(0, 100)
 
 @Composable
 internal fun PersonalInsights(
@@ -67,7 +68,7 @@ internal fun PersonalInsights(
     val savedWeekly = weeklyTimeSaved(trackedMinutes, adjustedDaily)
 
     Column(verticalArrangement = Arrangement.spacedBy(13.dp)) {
-        InsightPanel(panel, accent) {
+        InsightPanel(panel) {
             Text("TIME MACHINE", color = accent, fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp)
             Text("Your recent timeline", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
             Text("Daily totals retained by Android. Historical app-by-app detail is not reconstructed.", color = soft, fontSize = 10.sp)
@@ -185,7 +186,7 @@ internal fun PersonalInsights(
 }
 
 @Composable
-private fun InsightPanel(panel: Color, accent: Color, content: @Composable Column.() -> Unit) {
+private fun InsightPanel(panel: Color, content: @Composable ColumnScope.() -> Unit) {
     Column(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(panel)
             .border(1.dp, Color(0xFF2B3935), RoundedCornerShape(22.dp)).padding(17.dp),
