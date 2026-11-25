@@ -36,6 +36,7 @@ class AdultContentVpnService : VpnService() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        blockedDomains = starterDomains + WebsiteLockStore.getDomains(this)
         if (!running.get()) establishTunnel()
         return START_STICKY
     }
@@ -210,7 +211,7 @@ class AdultContentVpnService : VpnService() {
                         !line.endsWith(".local")) line else null
                 }.toSet()
             }
-            if (downloaded.isNotEmpty()) blockedDomains = starterDomains + downloaded
+            blockedDomains = starterDomains + downloaded + WebsiteLockStore.getDomains(this)
             Log.i(TAG, "Loaded ${downloaded.size} downloaded adult domains; ${blockedDomains.size} total including starter domains")
         } catch (e: Exception) {
             Log.w(TAG, "Using bundled starter blocklist; update failed", e)
@@ -255,6 +256,7 @@ class AdultContentVpnService : VpnService() {
     companion object {
         const val ACTION_START = "com.mindful.app.action.START_ADULT_PROTECTION"
         const val ACTION_STOP = "com.mindful.app.action.STOP_ADULT_PROTECTION"
+        const val ACTION_REFRESH_BLOCKLIST = "com.mindful.app.action.REFRESH_BLOCKLIST"
         const val VPN_ADDRESS = "10.111.222.1"
         private const val TUN_ADDRESS = "10.111.222.2"
         private const val UPSTREAM_DNS = "1.1.1.1"
