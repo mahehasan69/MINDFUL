@@ -77,6 +77,11 @@ import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import androidx.lifecycle.lifecycleScope
 import kotlin.math.cos
 import kotlin.math.sin
 
@@ -96,6 +101,14 @@ private val SocialPackages = setOf(
 private data class AppUsage(val packageName: String, val label: String, val minutes: Long, val opens: Int, val category: String)
 private data class DayUsage(val label: String, val minutes: Long)
 private data class HourUsage(val label: String, val minutes: Long)
+private data class UsageSnapshot(
+    val hasAccess: Boolean,
+    val trackedMinutes: Long,
+    val apps: List<AppUsage>,
+    val week: List<DayUsage>,
+    val month: List<DayUsage>,
+    val hours: List<HourUsage>
+)
 
 private fun categoryFallback(pkg: String, label: String): String {
     val value = (pkg + " " + label).lowercase(Locale.ROOT)
@@ -136,6 +149,7 @@ class MainActivity : ComponentActivity() {
     private var focusEndTime by mutableStateOf(0L)
     private var focusBlockingReady by mutableStateOf(false)
     private var pendingExportContent: String = ""
+    private var usageRefreshJob: Job? = null
     private lateinit var csvExportLauncher: ActivityResultLauncher<String>
     private lateinit var pdfExportLauncher: ActivityResultLauncher<String>
 
@@ -457,14 +471,29 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun refreshUsage() {
-        hasUsageAccess = checkUsageAccess()
-        if (!hasUsageAccess) {
-            trackedMinutes = 0L
-            appUsage = emptyList()
-            weeklyUsage = emptyList()
-            monthlyUsage = emptyList()
-            hourlyUsage = emptyList()
-            return
+        usageRefreshJob?.cancel()
+        usageRefreshJob = lifecycleScope.launch {
+            val snapshot = try {
+                withContext(Dispatchers.IO) { loadUsageSnapshot() }
+            } catch (_: SecurityException) {
+                UsageSnapshot(false, 0L, emptyList(), emptyList(), emptyList(), emptyList())
+            }
+            if (!isFinishing && !isDestroyed) {
+                hasUsageAccess = snapshot.hasAccess
+                trackedMinutes = snapshot.trackedMinutes
+                appUsage = snapshot.apps
+                weeklyUsage = snapshot.week
+                monthlyUsage = snapshot.month
+                hourlyUsage = snapshot.hours
+            }
+        }
+    }
+
+    // UsageStats and UsageEvents queries can be expensive on some phones.
+    // Collect them off the main thread so navigation and animations stay responsive.
+    private fun loadUsageSnapshot(): UsageSnapshot {
+        if (!checkUsageAccess()) {
+            return UsageSnapshot(false, 0L, emptyList(), emptyList(), emptyList(), emptyList())
         }
         val now = System.currentTimeMillis()
         val todayStart = Calendar.getInstance().apply {
@@ -476,7 +505,7 @@ class MainActivity : ComponentActivity() {
         val openCounts = collectOpenCounts(manager, todayStart, now)
         val launchableApps = packageManager.getInstalledApplications(0)
             .filter { it.packageName != packageName && packageManager.getLaunchIntentForPackage(it.packageName) != null }
-        appUsage = launchableApps.mapNotNull { app ->
+        val apps = launchableApps.mapNotNull { app ->
             val minutes = (todayStats[app.packageName]?.totalTimeInForeground ?: 0L) / 60_000L
             if (minutes > 0L) {
                 val label = packageManager.getApplicationLabel(app).toString()
@@ -492,7 +521,7 @@ class MainActivity : ComponentActivity() {
                 AppUsage(app.packageName, label, minutes, openCounts[app.packageName] ?: 0, category)
             } else null
         }.sortedByDescending { it.minutes }
-        trackedMinutes = appUsage.sumOf { it.minutes }
+        val total = apps.sumOf { it.minutes }
 
         val monthStart = Calendar.getInstance().apply {
             set(Calendar.DAY_OF_MONTH, 1)
@@ -501,7 +530,7 @@ class MainActivity : ComponentActivity() {
         }.timeInMillis
         val monthDays = Calendar.getInstance().get(Calendar.DAY_OF_MONTH)
         val monthTotals = collectDailyTotals(manager, monthStart, now)
-        monthlyUsage = (1..monthDays).map { day ->
+        val month = (1..monthDays).map { day ->
             val date = Calendar.getInstance().apply {
                 timeInMillis = monthStart
                 add(Calendar.DAY_OF_YEAR, day - 1)
@@ -518,7 +547,7 @@ class MainActivity : ComponentActivity() {
         val weekTotals = collectDailyTotals(manager, weekStart, now)
         val weekFormatter = SimpleDateFormat("yyyyMMdd", Locale.US)
         val dayLabels = SimpleDateFormat("EEE", Locale.getDefault())
-        weeklyUsage = (0..6).map { offset ->
+        val week = (0..6).map { offset ->
             val date = Calendar.getInstance().apply {
                 timeInMillis = weekStart
                 add(Calendar.DAY_OF_YEAR, offset)
@@ -526,7 +555,8 @@ class MainActivity : ComponentActivity() {
             val key = weekFormatter.format(date.time)
             DayUsage(dayLabels.format(date.time), (weekTotals[key] ?: 0L) / 60_000L)
         }
-        hourlyUsage = collectHourlyTotals(manager, todayStart, now)
+        val hours = collectHourlyTotals(manager, todayStart, now)
+        return UsageSnapshot(true, total, apps, week, month, hours)
     }
 
     companion object { private const val REQUEST_ADULT_VPN = 701 }
