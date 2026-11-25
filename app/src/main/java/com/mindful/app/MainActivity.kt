@@ -16,7 +16,9 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.lifecycle.lifecycleScope
 import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.ExistingWorkPolicy
 import androidx.work.PeriodicWorkRequestBuilder
+import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
@@ -222,6 +224,7 @@ class MainActivity : ComponentActivity() {
         silentGuardianPermissionGranted = hasNotificationPermission()
         if (silentGuardianEnabled) {
             WorkManager.getInstance(this).cancelUniqueWork(SilentGuardianWorker.UNIQUE_WORK_NAME)
+            WorkManager.getInstance(this).cancelUniqueWork(SilentGuardianWorker.UNIQUE_INITIAL_WORK_NAME)
             getSharedPreferences(SilentGuardianWorker.PREFS, MODE_PRIVATE).edit()
                 .putBoolean(SilentGuardianWorker.KEY_ENABLED, false).apply()
             silentGuardianEnabled = false
@@ -246,8 +249,15 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun scheduleSilentGuardian() {
+        val workManager = WorkManager.getInstance(this)
+        val immediateCheck = OneTimeWorkRequestBuilder<SilentGuardianWorker>().build()
+        workManager.enqueueUniqueWork(
+            SilentGuardianWorker.UNIQUE_INITIAL_WORK_NAME,
+            ExistingWorkPolicy.KEEP,
+            immediateCheck
+        )
         val request = PeriodicWorkRequestBuilder<SilentGuardianWorker>(15, TimeUnit.MINUTES).build()
-        WorkManager.getInstance(this).enqueueUniquePeriodicWork(
+        workManager.enqueueUniquePeriodicWork(
             SilentGuardianWorker.UNIQUE_WORK_NAME,
             ExistingPeriodicWorkPolicy.UPDATE,
             request
