@@ -481,6 +481,7 @@ class MainActivity : ComponentActivity() {
             if (!isFinishing && !isDestroyed) {
                 hasUsageAccess = snapshot.hasAccess
                 trackedMinutes = snapshot.trackedMinutes
+                GuardianAlerts.evaluate(this@MainActivity, snapshot.trackedMinutes, goalMinutes)
                 appUsage = snapshot.apps
                 weeklyUsage = snapshot.week
                 monthlyUsage = snapshot.month
