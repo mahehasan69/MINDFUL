@@ -14,6 +14,7 @@ import android.provider.Settings
 import android.widget.ImageView
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.core.app.NotificationManagerCompat
 import androidx.lifecycle.lifecycleScope
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.ExistingWorkPolicy
@@ -216,8 +217,9 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun hasNotificationPermission(): Boolean {
-        return android.os.Build.VERSION.SDK_INT < 33 ||
+        val runtimePermissionGranted = android.os.Build.VERSION.SDK_INT < 33 ||
             checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+        return runtimePermissionGranted && NotificationManagerCompat.from(this).areNotificationsEnabled()
     }
 
     private fun toggleSilentGuardian() {
@@ -235,8 +237,11 @@ class MainActivity : ComponentActivity() {
             return
         }
         if (!silentGuardianPermissionGranted) {
-            if (android.os.Build.VERSION.SDK_INT >= 33) {
+            if (android.os.Build.VERSION.SDK_INT >= 33 &&
+                checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
                 requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), REQUEST_NOTIFICATIONS)
+            } else {
+                startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName))
             }
             return
         }
