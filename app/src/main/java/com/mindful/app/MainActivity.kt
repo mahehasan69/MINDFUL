@@ -12,6 +12,7 @@ import android.provider.Settings
 import android.widget.ImageView
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.lifecycle.lifecycleScope
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.fadeIn
@@ -72,6 +73,9 @@ import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlin.math.cos
 import kotlin.math.sin
 
@@ -91,6 +95,14 @@ private val SocialPackages = setOf(
 private data class AppUsage(val packageName: String, val label: String, val minutes: Long, val opens: Int, val category: String)
 private data class DayUsage(val label: String, val minutes: Long)
 private data class HourUsage(val label: String, val minutes: Long)
+private data class UsageSnapshot(
+    val hasAccess: Boolean,
+    val trackedMinutes: Long,
+    val appUsage: List<AppUsage>,
+    val weeklyUsage: List<DayUsage>,
+    val monthlyUsage: List<DayUsage>,
+    val hourlyUsage: List<HourUsage>
+)
 
 private fun categoryFallback(pkg: String, label: String): String {
     val value = (pkg + " " + label).lowercase(Locale.ROOT)
@@ -129,6 +141,7 @@ class MainActivity : ComponentActivity() {
     private var adultProtectionActive by mutableStateOf(false)
     private var focusEndTime by mutableStateOf(0L)
     private var focusBlockingReady by mutableStateOf(false)
+    @Volatile private var usageRefreshInFlight = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -274,14 +287,27 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun refreshUsage() {
-        hasUsageAccess = checkUsageAccess()
-        if (!hasUsageAccess) {
-            trackedMinutes = 0L
-            appUsage = emptyList()
-            weeklyUsage = emptyList()
-            monthlyUsage = emptyList()
-            hourlyUsage = emptyList()
-            return
+        if (usageRefreshInFlight) return
+        usageRefreshInFlight = true
+        lifecycleScope.launch {
+            try {
+                val snapshot = withContext(Dispatchers.IO) { buildUsageSnapshot() }
+                hasUsageAccess = snapshot.hasAccess
+                trackedMinutes = snapshot.trackedMinutes
+                appUsage = snapshot.appUsage
+                weeklyUsage = snapshot.weeklyUsage
+                monthlyUsage = snapshot.monthlyUsage
+                hourlyUsage = snapshot.hourlyUsage
+            } finally {
+                usageRefreshInFlight = false
+            }
+        }
+    }
+
+    private fun buildUsageSnapshot(): UsageSnapshot {
+        val access = checkUsageAccess()
+        if (!access) {
+            return UsageSnapshot(false, 0L, emptyList(), emptyList(), emptyList(), emptyList())
         }
         val now = System.currentTimeMillis()
         val todayStart = Calendar.getInstance().apply {
@@ -303,7 +329,7 @@ class MainActivity : ComponentActivity() {
         }
         val launchableApps = packageManager.getInstalledApplications(0)
             .filter { it.packageName != packageName && packageManager.getLaunchIntentForPackage(it.packageName) != null }
-        appUsage = launchableApps.mapNotNull { app ->
+        val apps = launchableApps.mapNotNull { app ->
             val minutes = (todayStats[app.packageName]?.totalTimeInForeground ?: 0L) / 60_000L
             if (minutes > 0L) {
                 val label = packageManager.getApplicationLabel(app).toString()
@@ -319,7 +345,7 @@ class MainActivity : ComponentActivity() {
                 AppUsage(app.packageName, label, minutes, openCounts[app.packageName] ?: 0, category)
             } else null
         }.sortedByDescending { it.minutes }
-        trackedMinutes = appUsage.sumOf { it.minutes }
+        val totalMinutes = apps.sumOf { it.minutes }
 
         val monthStart = Calendar.getInstance().apply {
             set(Calendar.DAY_OF_MONTH, 1)
@@ -335,7 +361,7 @@ class MainActivity : ComponentActivity() {
             val dayKey = monthFormatter.format(Date(stat.firstTimeStamp))
             if (monthMap.containsKey(dayKey)) monthMap[dayKey] = (monthMap[dayKey] ?: 0L) + stat.totalTimeInForeground
         }
-        monthlyUsage = monthMap.map { (day, millis) -> DayUsage(day, millis / 60_000L) }
+        val monthly = monthMap.map { (day, millis) -> DayUsage(day, millis / 60_000L) }
 
         val hourTotals = LongArray(24)
         val todayEvents = manager.queryEvents(todayStart, now)
@@ -373,7 +399,7 @@ class MainActivity : ComponentActivity() {
             }
         }
         if (currentPackage != null) addHourly(currentStart, now)
-        hourlyUsage = hourTotals.mapIndexed { hour, millis ->
+        val hourly = hourTotals.mapIndexed { hour, millis ->
             HourUsage(String.format(Locale.getDefault(), "%02d", hour), millis / 60_000L)
         }
 
@@ -433,10 +459,12 @@ class MainActivity : ComponentActivity() {
             }
         }
         if (activePackage != null) addForegroundTime(activePackage, activeSince, now)
-        weeklyUsage = dayTotals.map { (key, millis) ->
+        val weekly = dayTotals.map { (key, millis) ->
             val date = dayFormatter.parse(key) ?: Date()
             DayUsage(dayLabels.format(date), millis / 60_000L)
         }
+    
+        return UsageSnapshot(true, totalMinutes, apps, weekly, monthly, hourly)
     }
 
     companion object { private const val REQUEST_ADULT_VPN = 701 }
