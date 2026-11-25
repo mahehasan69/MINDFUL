@@ -23,7 +23,7 @@ class FocusSessionService : Service() {
                 return
             }
             updateNotification(remaining)
-            handler.postDelayed(this, 1000L)
+            handler.postDelayed(this, minOf(15_000L, remaining))
         }
     }
 
