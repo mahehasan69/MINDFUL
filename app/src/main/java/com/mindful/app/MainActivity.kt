@@ -16,9 +16,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.lifecycle.lifecycleScope
 import androidx.work.ExistingPeriodicWorkPolicy
-import androidx.work.ExistingWorkPolicy
 import androidx.work.PeriodicWorkRequestBuilder
-import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
@@ -942,8 +940,8 @@ private fun FocusScreen(
             Text("Gentle screen-time alerts", color = Ink, fontSize = 16.sp, fontWeight = FontWeight.Bold)
             Text(
                 when {
-                    silentGuardianEnabled -> "On · Checks approximately every 15 minutes. Android may delay background checks."
-                    !silentGuardianPermissionGranted -> "Allow notifications to receive a gentle alert as you approach or reach your daily goal."
+                    silentGuardianEnabled && silentGuardianPermissionGranted -> "On · Checks approximately every 15 minutes. Android may delay background checks."
+                    !silentGuardianPermissionGranted -> "Notification permission is off. Allow alerts to receive gentle reminders."
                     else -> "Get one reminder near 80% of your daily goal and another when you reach it. This does not block apps."
                 },
                 color = Muted, fontSize = 11.sp, lineHeight = 16.sp
