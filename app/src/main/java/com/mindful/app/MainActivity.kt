@@ -1,9 +1,11 @@
 package com.mindful.app
 
 import android.app.AppOpsManager
+import android.Manifest
 import android.app.usage.UsageStatsManager
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.net.VpnService
 import android.os.Bundle
@@ -13,6 +15,11 @@ import android.widget.ImageView
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.lifecycle.lifecycleScope
+import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.ExistingWorkPolicy
+import androidx.work.PeriodicWorkRequestBuilder
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.WorkManager
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.fadeIn
@@ -72,6 +79,7 @@ import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -142,6 +150,8 @@ class MainActivity : ComponentActivity() {
     private var focusEndTime by mutableStateOf(0L)
     private var focusBlockingReady by mutableStateOf(false)
     @Volatile private var usageRefreshInFlight = false
+    private var silentGuardianEnabled by mutableStateOf(false)
+    private var silentGuardianPermissionGranted by mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -150,6 +160,10 @@ class MainActivity : ComponentActivity() {
         refreshAdultProtectionState()
         refreshFocusState()
         refreshFocusBlockingState()
+        silentGuardianEnabled = getSharedPreferences(SilentGuardianWorker.PREFS, MODE_PRIVATE)
+            .getBoolean(SilentGuardianWorker.KEY_ENABLED, false)
+        silentGuardianPermissionGranted = hasNotificationPermission()
+        if (silentGuardianEnabled && silentGuardianPermissionGranted) scheduleSilentGuardian()
         setContent {
             MINDFULTheme {
                 Surface(Modifier.fillMaxSize(), color = CanvasColor) {
@@ -163,7 +177,11 @@ class MainActivity : ComponentActivity() {
                         goalMinutes = goalMinutes,
                         onEnableAccess = { startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)) },
                         onRefresh = { refreshUsage() },
-                        onGoalChange = { goalMinutes = it },
+                        onGoalChange = {
+                            goalMinutes = it
+                            getSharedPreferences(SilentGuardianWorker.PREFS, MODE_PRIVATE).edit()
+                                .putInt(SilentGuardianWorker.KEY_GOAL_MINUTES, it).apply()
+                        },
                         overlayAllowed = overlayAllowed,
                         overlayEnabled = overlayEnabled,
                         adultProtectionActive = adultProtectionActive,
@@ -174,7 +192,10 @@ class MainActivity : ComponentActivity() {
                         focusBlockingReady = focusBlockingReady,
                         onEnableFocusBlocking = { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) },
                         onStartFocus = { startFocusSession(it) },
-                        onStopFocus = { stopFocusSession() }
+                        onStopFocus = { stopFocusSession() },
+                        silentGuardianEnabled = silentGuardianEnabled,
+                        silentGuardianPermissionGranted = silentGuardianPermissionGranted,
+                        onToggleSilentGuardian = { toggleSilentGuardian() }
                     )
                 }
             }
@@ -189,6 +210,56 @@ class MainActivity : ComponentActivity() {
         refreshAdultProtectionState()
         refreshFocusState()
         refreshFocusBlockingState()
+        silentGuardianPermissionGranted = hasNotificationPermission()
+        silentGuardianEnabled = getSharedPreferences(SilentGuardianWorker.PREFS, MODE_PRIVATE)
+            .getBoolean(SilentGuardianWorker.KEY_ENABLED, false)
+        if (silentGuardianEnabled && silentGuardianPermissionGranted) scheduleSilentGuardian()
+    }
+
+    private fun hasNotificationPermission(): Boolean {
+        return android.os.Build.VERSION.SDK_INT < 33 ||
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+    }
+
+    private fun toggleSilentGuardian() {
+        silentGuardianPermissionGranted = hasNotificationPermission()
+        if (silentGuardianEnabled) {
+            WorkManager.getInstance(this).cancelUniqueWork(SilentGuardianWorker.UNIQUE_WORK_NAME)
+            getSharedPreferences(SilentGuardianWorker.PREFS, MODE_PRIVATE).edit()
+                .putBoolean(SilentGuardianWorker.KEY_ENABLED, false).apply()
+            silentGuardianEnabled = false
+            return
+        }
+        if (!silentGuardianPermissionGranted) {
+            if (android.os.Build.VERSION.SDK_INT >= 33) {
+                requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), REQUEST_NOTIFICATIONS)
+            }
+            return
+        }
+        getSharedPreferences(SilentGuardianWorker.PREFS, MODE_PRIVATE).edit()
+            .putBoolean(SilentGuardianWorker.KEY_ENABLED, true)
+            .putInt(SilentGuardianWorker.KEY_GOAL_MINUTES, goalMinutes)
+            .apply()
+        silentGuardianEnabled = true
+        scheduleSilentGuardian()
+    }
+
+    private fun scheduleSilentGuardian() {
+        val request = PeriodicWorkRequestBuilder<SilentGuardianWorker>(15, TimeUnit.MINUTES).build()
+        WorkManager.getInstance(this).enqueueUniquePeriodicWork(
+            SilentGuardianWorker.UNIQUE_WORK_NAME,
+            ExistingPeriodicWorkPolicy.UPDATE,
+            request
+        )
+    }
+
+    @Deprecated("Deprecated in Android API; retained for notification permission result")
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == REQUEST_NOTIFICATIONS) {
+            silentGuardianPermissionGranted = hasNotificationPermission()
+            if (silentGuardianPermissionGranted) toggleSilentGuardian()
+        }
     }
 
     private fun refreshFocusBlockingState() {
@@ -467,7 +538,7 @@ class MainActivity : ComponentActivity() {
         return UsageSnapshot(true, totalMinutes, apps, weekly, monthly, hourly)
     }
 
-    companion object { private const val REQUEST_ADULT_VPN = 701 }
+    companion object { private const val REQUEST_ADULT_VPN = 701; private const val REQUEST_NOTIFICATIONS = 702 }
 
     private fun checkUsageAccess(): Boolean {
         val appOps = getSystemService(Context.APP_OPS_SERVICE) as AppOpsManager
@@ -498,7 +569,10 @@ private fun MindfulApp(
     focusBlockingReady: Boolean,
     onEnableFocusBlocking: () -> Unit,
     onStartFocus: (Int) -> Unit,
-    onStopFocus: () -> Unit
+    onStopFocus: () -> Unit,
+    silentGuardianEnabled: Boolean,
+    silentGuardianPermissionGranted: Boolean,
+    onToggleSilentGuardian: () -> Unit
 ) {
     var selectedTab by remember { mutableStateOf("Today") }
     Column(Modifier.fillMaxSize().background(CanvasColor)) {
@@ -514,7 +588,7 @@ private fun MindfulApp(
                 when (tab) {
                     "Today" -> HomeScreen(hasUsageAccess, trackedMinutes, goalMinutes, onEnableAccess, onRefresh, onGoalChange, overlayAllowed, overlayEnabled, adultProtectionActive, onEnableAdultProtection, onEnableOverlay, onDisableOverlay)
                     "Digital Monitor" -> InsightsScreen(hasUsageAccess, trackedMinutes, appUsage, weeklyUsage, monthlyUsage, hourlyUsage, goalMinutes, onEnableAccess)
-                    "Focus" -> FocusScreen(goalMinutes, onGoalChange, focusEndTime, focusBlockingReady, onEnableFocusBlocking, onStartFocus, onStopFocus)
+                    "Focus" -> FocusScreen(goalMinutes, onGoalChange, focusEndTime, focusBlockingReady, onEnableFocusBlocking, onStartFocus, onStopFocus, silentGuardianEnabled, silentGuardianPermissionGranted, onToggleSilentGuardian)
                     else -> AccountScreen(hasUsageAccess, onEnableAccess, onRefresh)
                 }
             }
@@ -829,7 +903,10 @@ private fun FocusScreen(
     focusBlockingReady: Boolean,
     onEnableFocusBlocking: () -> Unit,
     onStartFocus: (Int) -> Unit,
-    onStopFocus: () -> Unit
+    onStopFocus: () -> Unit,
+    silentGuardianEnabled: Boolean,
+    silentGuardianPermissionGranted: Boolean,
+    onToggleSilentGuardian: () -> Unit
 ) {
     var now by remember { mutableStateOf(System.currentTimeMillis()) }
     LaunchedEffect(focusEndTime) {
@@ -857,6 +934,25 @@ private fun FocusScreen(
                 }
             } else {
                 Text("No session running", color = Color(0xFF9BB9AA), fontSize = 11.sp)
+            }
+        }
+        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(Color(0xFF1C1C1E)).padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("SILENT GUARDIAN", color = Mint, fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+            Text("Gentle screen-time alerts", color = Ink, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+            Text(
+                when {
+                    silentGuardianEnabled -> "On · Checks approximately every 15 minutes. Android may delay background checks."
+                    !silentGuardianPermissionGranted -> "Allow notifications to receive a gentle alert as you approach or reach your daily goal."
+                    else -> "Get one reminder near 80% of your daily goal and another when you reach it. This does not block apps."
+                },
+                color = Muted, fontSize = 11.sp, lineHeight = 16.sp
+            )
+            Button(
+                onClick = onToggleSilentGuardian,
+                modifier = Modifier.fillMaxWidth().height(46.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = if (silentGuardianEnabled) Color(0xFF38383A) else Mint, contentColor = if (silentGuardianEnabled) Color.White else Color(0xFF062015))
+            ) {
+                Text(if (silentGuardianEnabled) "Turn off Silent Guardian" else if (!silentGuardianPermissionGranted) "Allow alerts" else "Enable Silent Guardian", fontWeight = FontWeight.Bold)
             }
         }
         Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(Color(0xFF1C1C1E)).padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
