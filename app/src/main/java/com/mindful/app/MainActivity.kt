@@ -739,12 +739,16 @@ private fun InsightsScreen(
                             AndroidView(
                                 factory = { context -> ImageView(context).apply {
                                     scaleType = ImageView.ScaleType.FIT_CENTER
+                                    tag = app.packageName
                                     try { setImageDrawable(context.packageManager.getApplicationIcon(app.packageName)) }
                                     catch (_: Exception) { setImageResource(android.R.drawable.sym_def_app_icon) }
                                 } },
                                 update = { view ->
-                                    try { view.setImageDrawable(view.context.packageManager.getApplicationIcon(app.packageName)) }
-                                    catch (_: Exception) { view.setImageResource(android.R.drawable.sym_def_app_icon) }
+                                    if (view.tag != app.packageName) {
+                                        view.tag = app.packageName
+                                        try { view.setImageDrawable(view.context.packageManager.getApplicationIcon(app.packageName)) }
+                                        catch (_: Exception) { view.setImageResource(android.R.drawable.sym_def_app_icon) }
+                                    }
                                 },
                                 modifier = Modifier.size(37.dp)
                             )
