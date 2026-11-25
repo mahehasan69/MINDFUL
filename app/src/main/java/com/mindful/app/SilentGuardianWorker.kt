@@ -92,7 +92,7 @@ class SilentGuardianWorker(
         val manager = context.getSystemService(NotificationManager::class.java)
         if (Build.VERSION.SDK_INT >= 26) {
             manager.createNotificationChannel(
-                NotificationChannel(CHANNEL_ID, "Silent Guardian", NotificationManager.IMPORTANCE_DEFAULT).apply {
+                NotificationChannel(CHANNEL_ID, "Silent Guardian", NotificationManager.IMPORTANCE_LOW).apply {
                     description = "Gentle reminders when you approach your daily screen-time goal."
                 }
             )
@@ -126,6 +126,7 @@ class SilentGuardianWorker(
                 .setStyle(Notification.BigTextStyle().bigText(message))
                 .setContentIntent(openApp)
                 .setAutoCancel(true)
+                .setSilent(true)
                 .setOnlyAlertOnce(true)
                 .build()
         )
