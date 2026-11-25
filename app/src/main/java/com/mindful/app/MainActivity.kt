@@ -82,6 +82,7 @@ import java.util.Date
 import java.util.Locale
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -385,6 +386,10 @@ class MainActivity : ComponentActivity() {
                 weeklyUsage = snapshot.weeklyUsage
                 monthlyUsage = snapshot.monthlyUsage
                 hourlyUsage = snapshot.hourlyUsage
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                // Keep the last successful snapshot if Android temporarily withholds usage history.
             } finally {
                 usageRefreshInFlight = false
             }
