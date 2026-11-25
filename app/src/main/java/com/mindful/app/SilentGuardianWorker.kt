@@ -144,6 +144,7 @@ class SilentGuardianWorker(
         const val KEY_GOAL_MINUTES = "goal_minutes"
         const val DEFAULT_GOAL_MINUTES = 180
         const val UNIQUE_WORK_NAME = "mindful_silent_guardian"
+        const val UNIQUE_INITIAL_WORK_NAME = "mindful_silent_guardian_initial"
         private const val CHANNEL_ID = "mindful_silent_guardian_alerts"
         private const val NOTIFICATION_NEAR_ID = 801
         private const val NOTIFICATION_REACHED_ID = 802
