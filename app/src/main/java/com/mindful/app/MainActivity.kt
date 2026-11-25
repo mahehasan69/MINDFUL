@@ -455,7 +455,8 @@ class MainActivity : ComponentActivity() {
             set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0)
             set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
         }.timeInMillis
-        val dailyStats = manager.queryUsageStats(UsageStatsManager.INTERVAL_DAILY, monthStart, now) ?: emptyList()
+        val dailyStats = manager.queryUsageStats(UsageStatsManager.INTERVAL_DAILY, monthStart, now)
+            ?: throw IllegalStateException("Monthly usage history is temporarily unavailable")
         val monthFormatter = SimpleDateFormat("d", Locale.getDefault())
         val monthMap = linkedMapOf<String, Long>()
         val monthDays = Calendar.getInstance().get(Calendar.DAY_OF_MONTH)
@@ -528,7 +529,8 @@ class MainActivity : ComponentActivity() {
             }
             weekMap[dayFormatter.format(day.time)] = 0L
         }
-        val weekDailyStats = manager.queryUsageStats(UsageStatsManager.INTERVAL_DAILY, weekStart, now) ?: emptyList()
+        val weekDailyStats = manager.queryUsageStats(UsageStatsManager.INTERVAL_DAILY, weekStart, now)
+            ?: throw IllegalStateException("Weekly usage history is temporarily unavailable")
         weekDailyStats.forEach { stat ->
             if (stat.packageName !in trackedPackages) return@forEach
             val key = dayFormatter.format(Date(stat.firstTimeStamp))
