@@ -64,7 +64,7 @@ class SilentGuardianWorker(
         }
 
         val dayKey = SimpleDateFormat("yyyyMMdd", Locale.US).format(Date(now))
-        val sentKey = "alert_${dayKey}_${threshold}"
+        val sentKey = "alert_${dayKey}_${goalMinutes}_${threshold}"
         if (prefs.getBoolean(sentKey, false)) return Result.success()
 
         postAlert(context, usedMinutes, goalMinutes, threshold)
