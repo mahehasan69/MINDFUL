@@ -1,0 +1,150 @@
+package com.mindful.app
+
+import android.Manifest
+import android.app.AppOpsManager
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.usage.UsageStatsManager
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
+import android.os.Process
+import androidx.core.content.ContextCompat
+import androidx.work.Worker
+import androidx.work.WorkerParameters
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Date
+import java.util.Locale
+
+/**
+ * Periodically checks the user's daily screen-time goal and sends at most two
+ * gentle alerts per day: at 80% and 100%. It never blocks or closes other apps.
+ *
+ * WorkManager's periodic schedule is best-effort; Android may delay checks
+ * because of Doze, battery restrictions, or vendor background limits.
+ */
+class SilentGuardianWorker(
+    context: Context,
+    params: WorkerParameters
+) : Worker(context, params) {
+
+    override fun doWork(): Result {
+        val context = applicationContext
+        if (!hasUsageAccess(context) || !canPostNotifications(context)) return Result.success()
+
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val goalMinutes = prefs.getInt(KEY_GOAL_MINUTES, DEFAULT_GOAL_MINUTES).coerceAtLeast(1)
+        val now = System.currentTimeMillis()
+        val dayStart = Calendar.getInstance().apply {
+            set(Calendar.HOUR_OF_DAY, 0)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }.timeInMillis
+
+        val usageManager = context.getSystemService(Context.USAGE_STATS_SERVICE) as UsageStatsManager
+        val usage = usageManager.queryAndAggregateUsageStats(dayStart, now)
+        val launchablePackages = context.packageManager.getInstalledApplications(0)
+            .asSequence()
+            .map { it.packageName }
+            .filter { it != context.packageName && context.packageManager.getLaunchIntentForPackage(it) != null }
+            .toSet()
+        val usedMinutes = launchablePackages.sumOf { pkg ->
+            usage[pkg]?.totalTimeInForeground ?: 0L
+        } / 60_000L
+
+        val threshold = when {
+            usedMinutes >= goalMinutes -> 100
+            usedMinutes >= (goalMinutes * 0.8).toInt().coerceAtLeast(1) -> 80
+            else -> return Result.success()
+        }
+
+        val dayKey = SimpleDateFormat("yyyyMMdd", Locale.US).format(Date(now))
+        val sentKey = "alert_${dayKey}_${threshold}"
+        if (prefs.getBoolean(sentKey, false)) return Result.success()
+
+        postAlert(context, usedMinutes, goalMinutes, threshold)
+        prefs.edit().putBoolean(sentKey, true).apply()
+        return Result.success()
+    }
+
+    private fun hasUsageAccess(context: Context): Boolean {
+        val appOps = context.getSystemService(Context.APP_OPS_SERVICE) as AppOpsManager
+        @Suppress("DEPRECATION")
+        return appOps.checkOpNoThrow(
+            AppOpsManager.OPSTR_GET_USAGE_STATS,
+            Process.myUid(),
+            context.packageName
+        ) == AppOpsManager.MODE_ALLOWED
+    }
+
+    private fun canPostNotifications(context: Context): Boolean {
+        return Build.VERSION.SDK_INT < 33 ||
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) ==
+            PackageManager.PERMISSION_GRANTED
+    }
+
+    private fun postAlert(context: Context, usedMinutes: Long, goalMinutes: Int, threshold: Int) {
+        val manager = context.getSystemService(NotificationManager::class.java)
+        if (Build.VERSION.SDK_INT >= 26) {
+            manager.createNotificationChannel(
+                NotificationChannel(CHANNEL_ID, "Silent Guardian", NotificationManager.IMPORTANCE_DEFAULT).apply {
+                    description = "Gentle reminders when you approach your daily screen-time goal."
+                }
+            )
+        }
+
+        val openApp = PendingIntent.getActivity(
+            context,
+            0,
+            Intent(context, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            },
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val title = if (threshold == 100) "Daily screen-time goal reached" else "You're nearing your screen-time goal"
+        val message = if (threshold == 100) {
+            "You've used ${formatMinutes(usedMinutes)} of your ${formatMinutes(goalMinutes.toLong())} daily goal. Take a mindful pause."
+        } else {
+            "You've used ${formatMinutes(usedMinutes)} of your ${formatMinutes(goalMinutes.toLong())} daily goal."
+        }
+        val builder = if (Build.VERSION.SDK_INT >= 26) {
+            Notification.Builder(context, CHANNEL_ID)
+        } else {
+            @Suppress("DEPRECATION")
+            Notification.Builder(context)
+        }
+        manager.notify(
+            if (threshold == 100) NOTIFICATION_REACHED_ID else NOTIFICATION_NEAR_ID,
+            builder.setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
+                .setContentTitle(title)
+                .setContentText(message)
+                .setStyle(Notification.BigTextStyle().bigText(message))
+                .setContentIntent(openApp)
+                .setAutoCancel(true)
+                .setOnlyAlertOnce(true)
+                .build()
+        )
+    }
+
+    private fun formatMinutes(minutes: Long): String {
+        val hours = minutes / 60L
+        val remainder = minutes % 60L
+        return if (hours > 0L) "${hours}h ${remainder}m" else "${remainder}m"
+    }
+
+    companion object {
+        const val PREFS = "mindful_guardian"
+        const val KEY_ENABLED = "enabled"
+        const val KEY_GOAL_MINUTES = "goal_minutes"
+        const val DEFAULT_GOAL_MINUTES = 180
+        const val UNIQUE_WORK_NAME = "mindful_silent_guardian"
+        private const val CHANNEL_ID = "mindful_silent_guardian_alerts"
+        private const val NOTIFICATION_NEAR_ID = 801
+        private const val NOTIFICATION_REACHED_ID = 802
+    }
+}
