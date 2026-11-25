@@ -50,8 +50,18 @@ internal fun PersonalInsights(
 ) {
     val context = LocalContext.current
     val prefs = remember(context) { context.getSharedPreferences("mindful_memory_garden", android.content.Context.MODE_PRIVATE) }
-    var memory by remember { mutableStateOf(prefs.getString("daily_note", "").orEmpty()) }
+    val todayKey = remember { java.text.SimpleDateFormat("yyyy-MM-dd", Locale.US).format(java.util.Date()) }
+    var memory by remember { mutableStateOf(prefs.getString("memory_$todayKey", prefs.getString("daily_note", "")).orEmpty()) }
     var saved by remember { mutableStateOf(false) }
+    var memoryHistory by remember {
+        mutableStateOf(
+            prefs.all.entries
+                .filter { it.key.startsWith("memory_") && it.value is String && (it.value as String).isNotBlank() }
+                .map { it.key.removePrefix("memory_") to (it.value as String) }
+                .sortedByDescending { it.first }
+                .take(7)
+        )
+    }
     var reduction by remember { mutableFloatStateOf(30f) }
     val accent = Color(0xFF65DDB5)
     val soft = Color(0xFF9BA6A2)
@@ -149,15 +159,31 @@ internal fun PersonalInsights(
 
         InsightPanel(panel, accent) {
             Text("MEMORY GARDEN", color = accent, fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp)
-            Text("Keep a note from today", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-            Text("A private reflection stored only on this phone.", color = soft, fontSize = 10.sp)
-            OutlinedTextField(value = memory, onValueChange = { memory = it; saved = false }, modifier = Modifier.fillMaxWidth(), minLines = 3, placeholder = { Text("Today I want to remember…") })
+            Text("A garden of your moments", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+            Text("Your reflections are saved by date and stay on this phone.", color = soft, fontSize = 10.sp)
+            Text("TODAY · $todayKey", color = accent, fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp)
+            OutlinedTextField(value = memory, onValueChange = { memory = it; saved = false }, modifier = Modifier.fillMaxWidth(), minLines = 3, placeholder = { Text("What would you like to remember about today?") })
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 if (saved) Text("Saved on this device", color = accent, fontSize = 10.sp)
                 Button(onClick = {
-                    prefs.edit().putString("daily_note", memory.trim()).putString("note_date", java.text.SimpleDateFormat("yyyy-MM-dd", Locale.US).format(java.util.Date())).apply()
+                    val note = memory.trim()
+                    prefs.edit().putString("memory_$todayKey", note).putString("note_date", todayKey).apply()
+                    memoryHistory = prefs.all.entries
+                        .filter { it.key.startsWith("memory_") && it.value is String && (it.value as String).isNotBlank() }
+                        .map { it.key.removePrefix("memory_") to (it.value as String) }
+                        .sortedByDescending { it.first }
+                        .take(7)
                     saved = true
-                }, colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = Color(0xFF062018))) { Text("Save note") }
+                }, enabled = memory.isNotBlank(), colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = Color(0xFF062018))) { Text("Save memory") }
+            }
+            if (memoryHistory.isNotEmpty()) {
+                Text("RECENT MEMORIES", color = soft, fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+                memoryHistory.forEach { (date, note) ->
+                    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(13.dp)).background(Color(0xFF202B27)).padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(date, color = accent, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                        Text(note, color = Color.White, fontSize = 11.sp, lineHeight = 16.sp)
+                    }
+                }
             }
         }
 
