@@ -168,8 +168,6 @@ internal fun PersonalInsights(
                     val activity = context as? Activity
                     if (Build.VERSION.SDK_INT >= 33 &&
                         context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
-                        prefs.edit().putBoolean("guardian_alerts_enabled", true).apply()
-                        guardianEnabled = true
                         activity?.requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 744)
                     } else {
                         guardianEnabled = true
