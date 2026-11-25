@@ -4,9 +4,11 @@ on:
   push:
     branches:
       - main
+      - feature/invisible-website-lock
   pull_request:
     branches:
       - main
+      - feature/invisible-website-lock
   workflow_dispatch:
 
 permissions:
