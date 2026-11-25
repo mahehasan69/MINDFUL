@@ -439,7 +439,7 @@ class MainActivity : ComponentActivity() {
         var currentPackage: String? = null
         var currentStart = 0L
         fun addHourly(from: Long, to: Long) {
-            if (currentPackage !in trackedPackages) return
+            if (currentPackage == null || currentPackage !in trackedPackages) return
             var cursor = from
             while (cursor < to) {
                 val cal = Calendar.getInstance().apply { timeInMillis = cursor }
