@@ -412,12 +412,19 @@ class MainActivity : ComponentActivity() {
         val launchEvents = manager.queryEvents(todayStart, now)
         if (launchEvents != null) {
             val launchEvent = android.app.usage.UsageEvents.Event()
+            var foregroundPackage: String? = null
             while (launchEvents.hasNextEvent()) {
                 launchEvents.getNextEvent(launchEvent)
-                if (launchEvent.eventType == android.app.usage.UsageEvents.Event.ACTIVITY_RESUMED ||
-                    launchEvent.eventType == android.app.usage.UsageEvents.Event.MOVE_TO_FOREGROUND) {
-                    val pkg = launchEvent.packageName
-                    if (pkg != packageName) openCounts[pkg] = (openCounts[pkg] ?: 0) + 1
+                val pkg = launchEvent.packageName
+                val resumed = launchEvent.eventType == android.app.usage.UsageEvents.Event.ACTIVITY_RESUMED ||
+                    launchEvent.eventType == android.app.usage.UsageEvents.Event.MOVE_TO_FOREGROUND
+                val paused = launchEvent.eventType == android.app.usage.UsageEvents.Event.ACTIVITY_PAUSED ||
+                    launchEvent.eventType == android.app.usage.UsageEvents.Event.MOVE_TO_BACKGROUND
+                if (resumed && pkg != packageName && pkg != foregroundPackage) {
+                    openCounts[pkg] = (openCounts[pkg] ?: 0) + 1
+                    foregroundPackage = pkg
+                } else if (paused && pkg == foregroundPackage) {
+                    foregroundPackage = null
                 }
             }
         }
