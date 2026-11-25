@@ -10,9 +10,13 @@ import android.os.Bundle
 import android.os.Process
 import android.provider.Settings
 import android.widget.ImageView
+import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.result.ActivityResultLauncher
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.compose.setContent
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -130,9 +134,25 @@ class MainActivity : ComponentActivity() {
     private var websiteLockCount by mutableStateOf(0)
     private var focusEndTime by mutableStateOf(0L)
     private var focusBlockingReady by mutableStateOf(false)
+    private var pendingExportContent: String = ""
+    private lateinit var csvExportLauncher: ActivityResultLauncher<String>
+    private lateinit var pdfExportLauncher: ActivityResultLauncher<String>
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        csvExportLauncher = registerForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
+            if (uri != null) {
+                try {
+                    contentResolver.openOutputStream(uri)?.use { it.write(pendingExportContent.toByteArray(Charsets.UTF_8)) }
+                    Toast.makeText(this, "CSV report saved", Toast.LENGTH_SHORT).show()
+                } catch (_: Exception) {
+                    Toast.makeText(this, "Couldn't save the CSV report", Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+        pdfExportLauncher = registerForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri ->
+            if (uri != null) writePdfReport(uri, pendingExportContent)
+        }
         refreshUsage()
         refreshOverlayState()
         refreshAdultProtectionState()
@@ -165,7 +185,9 @@ class MainActivity : ComponentActivity() {
                         focusBlockingReady = focusBlockingReady,
                         onEnableFocusBlocking = { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) },
                         onStartFocus = { startFocusSession(it) },
-                        onStopFocus = { stopFocusSession() }
+                        onStopFocus = { stopFocusSession() },
+                        onExportCsv = { period, content -> launchCsvExport(period, content) },
+                        onExportPdf = { period, content -> launchPdfExport(period, content) }
                     )
                 }
             }
@@ -288,6 +310,165 @@ class MainActivity : ComponentActivity() {
         refreshOverlayState()
     }
 
+    private fun launchCsvExport(period: String, content: String) {
+        pendingExportContent = content
+        val date = SimpleDateFormat("yyyyMMdd", Locale.US).format(Date())
+        csvExportLauncher.launch("MINDFUL-${period.lowercase(Locale.US)}-$date.csv")
+    }
+
+    private fun launchPdfExport(period: String, content: String) {
+        pendingExportContent = content
+        val date = SimpleDateFormat("yyyyMMdd", Locale.US).format(Date())
+        pdfExportLauncher.launch("MINDFUL-${period.lowercase(Locale.US)}-$date.pdf")
+    }
+
+    private fun writePdfReport(uri: Uri, content: String) {
+        val document = android.graphics.pdf.PdfDocument()
+        try {
+            val lines = content.lines().flatMap { line ->
+                if (line.length <= 72) listOf(line) else line.chunked(72)
+            }
+            val bodyPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                color = android.graphics.Color.rgb(38, 48, 45)
+                textSize = 11f
+                typeface = android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.NORMAL)
+            }
+            val headingPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                color = android.graphics.Color.rgb(18, 92, 70)
+                textSize = 18f
+                typeface = android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.BOLD)
+            }
+            lines.chunked(40).forEachIndexed { pageIndex, pageLines ->
+                val pageInfo = android.graphics.pdf.PdfDocument.PageInfo.Builder(595, 842, pageIndex + 1).create()
+                val page = document.startPage(pageInfo)
+                page.canvas.drawColor(android.graphics.Color.WHITE)
+                page.canvas.drawText("MINDFUL  /  ACTIVITY REPORT", 42f, 48f, headingPaint)
+                var y = 82f
+                pageLines.forEach { line ->
+                    page.canvas.drawText(line.take(95), 42f, y, bodyPaint)
+                    y += 18f
+                }
+                document.finishPage(page)
+            }
+            contentResolver.openOutputStream(uri)?.use { document.writeTo(it) }
+                ?: throw IllegalStateException("Unable to open destination")
+            Toast.makeText(this, "PDF report saved", Toast.LENGTH_SHORT).show()
+        } catch (_: Exception) {
+            Toast.makeText(this, "Couldn't save the PDF report", Toast.LENGTH_LONG).show()
+        } finally {
+            document.close()
+        }
+    }
+
+    private fun collectDailyTotals(manager: UsageStatsManager, start: Long, end: Long): Map<String, Long> {
+        val formatter = SimpleDateFormat("yyyyMMdd", Locale.US)
+        val totals = linkedMapOf<String, Long>()
+        val dayCursor = Calendar.getInstance().apply {
+            timeInMillis = start
+            set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
+        }
+        while (dayCursor.timeInMillis < end) {
+            totals[formatter.format(Date(dayCursor.timeInMillis))] = 0L
+            dayCursor.add(Calendar.DAY_OF_YEAR, 1)
+        }
+        val activeSince = mutableMapOf<String, Long>()
+        fun addInterval(from: Long, to: Long) {
+            var cursor = from.coerceAtLeast(start)
+            val finish = to.coerceAtMost(end)
+            while (cursor < finish) {
+                val day = Calendar.getInstance().apply { timeInMillis = cursor }
+                val nextDay = (day.clone() as Calendar).apply {
+                    add(Calendar.DAY_OF_YEAR, 1)
+                    set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0)
+                    set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
+                }.timeInMillis
+                val sliceEnd = minOf(finish, nextDay)
+                val key = formatter.format(Date(cursor))
+                if (totals.containsKey(key)) totals[key] = (totals[key] ?: 0L) + (sliceEnd - cursor)
+                cursor = sliceEnd
+            }
+        }
+        val events = manager.queryEvents(start, end)
+        val event = android.app.usage.UsageEvents.Event()
+        while (events.hasNextEvent()) {
+            events.getNextEvent(event)
+            val pkg = event.packageName ?: continue
+            if (pkg == packageName) continue
+            val foreground = event.eventType == android.app.usage.UsageEvents.Event.ACTIVITY_RESUMED ||
+                event.eventType == android.app.usage.UsageEvents.Event.MOVE_TO_FOREGROUND
+            val background = event.eventType == android.app.usage.UsageEvents.Event.ACTIVITY_PAUSED ||
+                event.eventType == android.app.usage.UsageEvents.Event.MOVE_TO_BACKGROUND
+            if (foreground && !activeSince.containsKey(pkg)) {
+                activeSince[pkg] = event.timeStamp
+            } else if (background) {
+                val from = activeSince.remove(pkg)
+                if (from != null) addInterval(from, event.timeStamp)
+            }
+        }
+        activeSince.values.forEach { addInterval(it, end) }
+        return totals
+    }
+
+    private fun collectHourlyTotals(manager: UsageStatsManager, start: Long, end: Long): List<HourUsage> {
+        val totals = LongArray(24)
+        val activeSince = mutableMapOf<String, Long>()
+        fun addInterval(from: Long, to: Long) {
+            var cursor = from.coerceAtLeast(start)
+            val finish = to.coerceAtMost(end)
+            while (cursor < finish) {
+                val hour = Calendar.getInstance().apply { timeInMillis = cursor }
+                val nextHour = (hour.clone() as Calendar).apply {
+                    add(Calendar.HOUR_OF_DAY, 1)
+                    set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
+                }.timeInMillis
+                val sliceEnd = minOf(finish, nextHour)
+                totals[hour.get(Calendar.HOUR_OF_DAY)] += sliceEnd - cursor
+                cursor = sliceEnd
+            }
+        }
+        val events = manager.queryEvents(start, end)
+        val event = android.app.usage.UsageEvents.Event()
+        while (events.hasNextEvent()) {
+            events.getNextEvent(event)
+            val pkg = event.packageName ?: continue
+            if (pkg == packageName) continue
+            val foreground = event.eventType == android.app.usage.UsageEvents.Event.ACTIVITY_RESUMED ||
+                event.eventType == android.app.usage.UsageEvents.Event.MOVE_TO_FOREGROUND
+            val background = event.eventType == android.app.usage.UsageEvents.Event.ACTIVITY_PAUSED ||
+                event.eventType == android.app.usage.UsageEvents.Event.MOVE_TO_BACKGROUND
+            if (foreground && !activeSince.containsKey(pkg)) {
+                activeSince[pkg] = event.timeStamp
+            } else if (background) {
+                val from = activeSince.remove(pkg)
+                if (from != null) addInterval(from, event.timeStamp)
+            }
+        }
+        activeSince.values.forEach { addInterval(it, end) }
+        return totals.mapIndexed { hour, millis ->
+            HourUsage(String.format(Locale.getDefault(), "%02d", hour), millis / 60_000L)
+        }
+    }
+
+    private fun collectOpenCounts(manager: UsageStatsManager, start: Long, end: Long): Map<String, Int> {
+        val counts = mutableMapOf<String, Int>()
+        val active = mutableSetOf<String>()
+        val events = manager.queryEvents(start, end)
+        val event = android.app.usage.UsageEvents.Event()
+        while (events.hasNextEvent()) {
+            events.getNextEvent(event)
+            val pkg = event.packageName ?: continue
+            if (pkg == packageName) continue
+            val foreground = event.eventType == android.app.usage.UsageEvents.Event.ACTIVITY_RESUMED ||
+                event.eventType == android.app.usage.UsageEvents.Event.MOVE_TO_FOREGROUND
+            val background = event.eventType == android.app.usage.UsageEvents.Event.ACTIVITY_PAUSED ||
+                event.eventType == android.app.usage.UsageEvents.Event.MOVE_TO_BACKGROUND
+            if (foreground && active.add(pkg)) counts[pkg] = (counts[pkg] ?: 0) + 1
+            else if (background) active.remove(pkg)
+        }
+        return counts
+    }
+
     private fun refreshUsage() {
         hasUsageAccess = checkUsageAccess()
         if (!hasUsageAccess) {
@@ -305,17 +486,7 @@ class MainActivity : ComponentActivity() {
         }.timeInMillis
         val manager = getSystemService(Context.USAGE_STATS_SERVICE) as UsageStatsManager
         val todayStats = manager.queryAndAggregateUsageStats(todayStart, now)
-        val openCounts = mutableMapOf<String, Int>()
-        val launchEvents = manager.queryEvents(todayStart, now)
-        val launchEvent = android.app.usage.UsageEvents.Event()
-        while (launchEvents.hasNextEvent()) {
-            launchEvents.getNextEvent(launchEvent)
-            if (launchEvent.eventType == android.app.usage.UsageEvents.Event.ACTIVITY_RESUMED ||
-                launchEvent.eventType == android.app.usage.UsageEvents.Event.MOVE_TO_FOREGROUND) {
-                val pkg = launchEvent.packageName
-                if (pkg != packageName) openCounts[pkg] = (openCounts[pkg] ?: 0) + 1
-            }
-        }
+        val openCounts = collectOpenCounts(manager, todayStart, now)
         val launchableApps = packageManager.getInstalledApplications(0)
             .filter { it.packageName != packageName && packageManager.getLaunchIntentForPackage(it.packageName) != null }
         appUsage = launchableApps.mapNotNull { app ->
@@ -341,55 +512,15 @@ class MainActivity : ComponentActivity() {
             set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0)
             set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
         }.timeInMillis
-        val dailyStats = manager.queryUsageStats(UsageStatsManager.INTERVAL_DAILY, monthStart, now)
-        val monthFormatter = SimpleDateFormat("d", Locale.getDefault())
-        val monthMap = linkedMapOf<String, Long>()
         val monthDays = Calendar.getInstance().get(Calendar.DAY_OF_MONTH)
-        for (day in 1..monthDays) monthMap[day.toString()] = 0L
-        dailyStats.forEach { stat ->
-            val dayKey = monthFormatter.format(Date(stat.firstTimeStamp))
-            if (monthMap.containsKey(dayKey)) monthMap[dayKey] = (monthMap[dayKey] ?: 0L) + stat.totalTimeInForeground
-        }
-        monthlyUsage = monthMap.map { (day, millis) -> DayUsage(day, millis / 60_000L) }
-
-        val hourTotals = LongArray(24)
-        val todayEvents = manager.queryEvents(todayStart, now)
-        val todayEvent = android.app.usage.UsageEvents.Event()
-        var currentPackage: String? = null
-        var currentStart = 0L
-        fun addHourly(from: Long, to: Long) {
-            var cursor = from
-            while (cursor < to) {
-                val cal = Calendar.getInstance().apply { timeInMillis = cursor }
-                val nextHour = (cal.clone() as Calendar).apply {
-                    add(Calendar.HOUR_OF_DAY, 1)
-                    set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
-                }.timeInMillis
-                val end = minOf(to, nextHour)
-                hourTotals[cal.get(Calendar.HOUR_OF_DAY)] += end - cursor
-                cursor = end
+        val monthTotals = collectDailyTotals(manager, monthStart, now)
+        monthlyUsage = (1..monthDays).map { day ->
+            val date = Calendar.getInstance().apply {
+                timeInMillis = monthStart
+                add(Calendar.DAY_OF_YEAR, day - 1)
             }
-        }
-        while (todayEvents.hasNextEvent()) {
-            todayEvents.getNextEvent(todayEvent)
-            val type = todayEvent.eventType
-            val resumed = type == android.app.usage.UsageEvents.Event.ACTIVITY_RESUMED ||
-                type == android.app.usage.UsageEvents.Event.MOVE_TO_FOREGROUND
-            val paused = type == android.app.usage.UsageEvents.Event.ACTIVITY_PAUSED ||
-                type == android.app.usage.UsageEvents.Event.MOVE_TO_BACKGROUND
-            if (resumed) {
-                if (currentPackage != null) addHourly(currentStart, todayEvent.timeStamp)
-                currentPackage = todayEvent.packageName
-                currentStart = todayEvent.timeStamp
-            } else if (paused && currentPackage == todayEvent.packageName) {
-                addHourly(currentStart, todayEvent.timeStamp)
-                currentPackage = null
-                currentStart = 0L
-            }
-        }
-        if (currentPackage != null) addHourly(currentStart, now)
-        hourlyUsage = hourTotals.mapIndexed { hour, millis ->
-            HourUsage(String.format(Locale.getDefault(), "%02d", hour), millis / 60_000L)
+            val key = SimpleDateFormat("yyyyMMdd", Locale.US).format(date.time)
+            DayUsage(day.toString(), (monthTotals[key] ?: 0L) / 60_000L)
         }
 
         val weekStart = Calendar.getInstance().apply {
@@ -397,61 +528,18 @@ class MainActivity : ComponentActivity() {
             set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
             add(Calendar.DAY_OF_YEAR, -6)
         }.timeInMillis
-        val dayTotals = linkedMapOf<String, Long>()
-        val dayFormatter = SimpleDateFormat("yyyyMMdd", Locale.US)
+        val weekTotals = collectDailyTotals(manager, weekStart, now)
+        val weekFormatter = SimpleDateFormat("yyyyMMdd", Locale.US)
         val dayLabels = SimpleDateFormat("EEE", Locale.getDefault())
-        val dayCalendar = Calendar.getInstance()
-        repeat(7) { offset ->
-            val day = Calendar.getInstance().apply {
+        weeklyUsage = (0..6).map { offset ->
+            val date = Calendar.getInstance().apply {
                 timeInMillis = weekStart
                 add(Calendar.DAY_OF_YEAR, offset)
             }
-            dayTotals[dayFormatter.format(day.time)] = 0L
+            val key = weekFormatter.format(date.time)
+            DayUsage(dayLabels.format(date.time), (weekTotals[key] ?: 0L) / 60_000L)
         }
-        val events = manager.queryEvents(weekStart, now)
-        val event = android.app.usage.UsageEvents.Event()
-        var activePackage: String? = null
-        var activeSince = 0L
-        fun addForegroundTime(pkg: String?, from: Long, to: Long) {
-            if (pkg == packageName || to <= from) return
-            var cursor = from
-            while (cursor < to) {
-                dayCalendar.timeInMillis = cursor
-                dayCalendar.set(Calendar.HOUR_OF_DAY, 0)
-                dayCalendar.set(Calendar.MINUTE, 0)
-                dayCalendar.set(Calendar.SECOND, 0)
-                dayCalendar.set(Calendar.MILLISECOND, 0)
-                val nextDay = dayCalendar.timeInMillis + 86_400_000L
-                val end = minOf(to, nextDay)
-                val key = dayFormatter.format(Date(cursor))
-                if (dayTotals.containsKey(key)) dayTotals[key] = (dayTotals[key] ?: 0L) + (end - cursor)
-                cursor = end
-            }
-        }
-        while (events.hasNextEvent()) {
-            events.getNextEvent(event)
-            val type = event.eventType
-            val isForeground = type == android.app.usage.UsageEvents.Event.ACTIVITY_RESUMED ||
-                type == android.app.usage.UsageEvents.Event.MOVE_TO_FOREGROUND
-            val isBackground = type == android.app.usage.UsageEvents.Event.ACTIVITY_PAUSED ||
-                type == android.app.usage.UsageEvents.Event.MOVE_TO_BACKGROUND
-            if (isForeground) {
-                if (activePackage != null && activePackage != event.packageName) {
-                    addForegroundTime(activePackage, activeSince, event.timeStamp)
-                }
-                activePackage = event.packageName
-                activeSince = event.timeStamp
-            } else if (isBackground && activePackage == event.packageName) {
-                addForegroundTime(activePackage, activeSince, event.timeStamp)
-                activePackage = null
-                activeSince = 0L
-            }
-        }
-        if (activePackage != null) addForegroundTime(activePackage, activeSince, now)
-        weeklyUsage = dayTotals.map { (key, millis) ->
-            val date = dayFormatter.parse(key) ?: Date()
-            DayUsage(dayLabels.format(date), millis / 60_000L)
-        }
+        hourlyUsage = collectHourlyTotals(manager, todayStart, now)
     }
 
     companion object { private const val REQUEST_ADULT_VPN = 701 }
@@ -487,7 +575,9 @@ private fun MindfulApp(
     focusBlockingReady: Boolean,
     onEnableFocusBlocking: () -> Unit,
     onStartFocus: (Int) -> Unit,
-    onStopFocus: () -> Unit
+    onStopFocus: () -> Unit,
+    onExportCsv: (String, String) -> Unit,
+    onExportPdf: (String, String) -> Unit
 ) {
     var selectedTab by remember { mutableStateOf("Today") }
     Column(Modifier.fillMaxSize().background(CanvasColor)) {
@@ -502,7 +592,7 @@ private fun MindfulApp(
             ) { tab ->
                 when (tab) {
                     "Today" -> HomeScreen(hasUsageAccess, trackedMinutes, goalMinutes, onEnableAccess, onRefresh, onGoalChange, overlayAllowed, overlayEnabled, adultProtectionActive, onEnableAdultProtection, onEnableOverlay, onDisableOverlay)
-                    "Digital Monitor" -> InsightsScreen(hasUsageAccess, trackedMinutes, appUsage, weeklyUsage, monthlyUsage, hourlyUsage, goalMinutes, onEnableAccess)
+                    "Digital Monitor" -> InsightsScreen(hasUsageAccess, trackedMinutes, appUsage, weeklyUsage, monthlyUsage, hourlyUsage, goalMinutes, onEnableAccess, onRefresh, onExportCsv, onExportPdf)
                     "Focus" -> FocusScreen(goalMinutes, onGoalChange, focusEndTime, focusBlockingReady, onEnableFocusBlocking, onStartFocus, onStopFocus)
                     "Website Lock" -> WebsiteLockScreen(websiteLockCount, adultProtectionActive, onLockWebsite)
                     else -> AccountScreen(hasUsageAccess, onEnableAccess, onRefresh)
@@ -663,151 +753,322 @@ private fun InsightsScreen(
     monthlyUsage: List<DayUsage>,
     hourlyUsage: List<HourUsage>,
     goalMinutes: Int,
-    onEnableAccess: () -> Unit
+    onEnableAccess: () -> Unit,
+    onRefresh: () -> Unit,
+    onExportCsv: (String, String) -> Unit,
+    onExportPdf: (String, String) -> Unit
 ) {
     var reportPeriod by remember { mutableStateOf("Week") }
-    val dark = Color(0xFF000000)
-    val soft = Color(0xFF98989D)
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(22.dp), verticalArrangement = Arrangement.spacedBy(17.dp)) {
-        ScreenHeading("Digital Monitor", "See how much time you spend in every app, day by day.")
-        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(27.dp)).background(Brush.linearGradient(listOf(Color(0xFF2C2C2E), Color(0xFF1C1C1E)))).padding(22.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("TOTAL APP TIME TODAY", color = Color(0xFF98989D), fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.3.sp)
-            Text(if (hasUsageAccess) formatDuration(trackedMinutes) else "Not connected", color = Color.White, fontSize = 38.sp, fontWeight = FontWeight.Bold)
-            Text(if (hasUsageAccess) "Combined foreground time across your launchable apps." else "Connect usage access to begin seeing your daily total.", color = Color(0xFFB0B0B5), fontSize = 12.sp, lineHeight = 18.sp)
-            if (!hasUsageAccess) Button(onClick = onEnableAccess, colors = ButtonDefaults.buttonColors(containerColor = Mint, contentColor = Ink)) { Text("Connect screen time", fontWeight = FontWeight.Bold) }
-        }
-        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(23.dp)).background(Color(0xFF1C1C1E)).padding(18.dp), verticalArrangement = Arrangement.spacedBy(13.dp)) {
-            Text("APP BREAKDOWN", color = Leaf, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.3.sp)
-            if (!hasUsageAccess) {
-                Text("Connect usage access to see your app rankings.", color = Muted, fontSize = 12.sp)
-            } else if (appUsage.isEmpty()) {
-                Text("No app usage recorded today yet.", color = Muted, fontSize = 12.sp)
+    val soft = Color(0xFF9BA6A2)
+    val panel = Color(0xFF171F1D)
+    val accent = Color(0xFF65DDB5)
+    val reportData = when (reportPeriod) {
+        "Day" -> hourlyUsage.map { DayUsage(it.label, it.minutes) }
+        "Month" -> monthlyUsage
+        else -> weeklyUsage
+    }
+    val reportTotal = when (reportPeriod) {
+        "Day" -> trackedMinutes
+        "Month" -> monthlyUsage.sumOf { it.minutes }
+        else -> weeklyUsage.sumOf { it.minutes }
+    }
+    val periodLabel = when (reportPeriod) {
+        "Day" -> "TODAY"
+        "Month" -> "THIS MONTH"
+        else -> "LAST 7 DAYS"
+    }
+    val average = when (reportPeriod) {
+        "Day" -> reportTotal
+        "Month" -> reportTotal / monthlyUsage.size.coerceAtLeast(1)
+        else -> reportTotal / 7
+    }
+    val chartPeak = (reportData.maxOfOrNull { it.minutes } ?: 0L).coerceAtLeast(1L)
+    val categoryTotals = appUsage.groupBy { it.category }
+        .mapValues { (_, apps) -> apps.sumOf { it.minutes } }
+        .toList().sortedByDescending { it.second }
+    val categoryTotal = categoryTotals.sumOf { it.second }.coerceAtLeast(1L)
+
+    val csvReport = remember(reportPeriod, trackedMinutes, appUsage, weeklyUsage, monthlyUsage, hourlyUsage) {
+        buildString {
+            appendLine("MINDFUL Activity Report")
+            appendLine("Period,${reportPeriod}")
+            appendLine("Generated,${SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()).format(Date())}")
+            appendLine("Total screen time,${formatDuration(reportTotal)}")
+            appendLine()
+            if (reportPeriod == "Day") {
+                appendLine("Hour,Screen time")
+                hourlyUsage.forEach { appendLine("${it.label}:00,${formatDuration(it.minutes)}") }
+                appendLine()
+                appendLine("App,Category,Screen time,Opens")
+                appUsage.forEach { app ->
+                    val safe = app.label.replace("\"", "\"\"")
+                    appendLine("\"$safe\",${app.category},${formatDuration(app.minutes)},${app.opens}")
+                }
             } else {
-                appUsage.forEachIndexed { index, app ->
-                    Row(Modifier.fillMaxWidth().padding(vertical = 7.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(13.dp)) {
-                        Box(Modifier.size(46.dp).clip(RoundedCornerShape(13.dp)).background(appAccent(app.packageName).copy(alpha = 0.16f)).border(1.dp, appAccent(app.packageName).copy(alpha = 0.30f), RoundedCornerShape(13.dp)), contentAlignment = Alignment.Center) {
-                            AndroidView(
-                                factory = { context -> ImageView(context).apply {
-                                    scaleType = ImageView.ScaleType.FIT_CENTER
-                                    try { setImageDrawable(context.packageManager.getApplicationIcon(app.packageName)) }
-                                    catch (_: Exception) { setImageResource(android.R.drawable.sym_def_app_icon) }
-                                } },
-                                update = { view ->
-                                    try { view.setImageDrawable(view.context.packageManager.getApplicationIcon(app.packageName)) }
-                                    catch (_: Exception) { view.setImageResource(android.R.drawable.sym_def_app_icon) }
-                                },
-                                modifier = Modifier.size(37.dp)
-                            )
-                        }
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                            Text(app.label, color = Ink, fontSize = 15.sp, fontWeight = FontWeight.Medium, maxLines = 1)
-                            Text("${formatDuration(app.minutes)}  ·  ${app.opens} opens  ·  ${app.category}", color = appAccent(app.packageName), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-                            Box(Modifier.fillMaxWidth(0.92f).height(3.dp).clip(RoundedCornerShape(5.dp)).background(Color(0xFF303034))) {
-                                Box(Modifier.fillMaxWidth((app.minutes.toFloat() / appUsage.first().minutes.coerceAtLeast(1)).coerceIn(0f, 1f)).height(3.dp).background(Brush.horizontalGradient(listOf(appAccent(app.packageName), appAccent(app.packageName).copy(alpha = 0.45f)))))
-                            }
-                        }
+                appendLine("Day,Screen time (hours:minutes)")
+                reportData.forEach { appendLine("${it.label},${formatDuration(it.minutes)}") }
+                appendLine()
+                appendLine("Note,Historical app-by-app breakdown is not provided by this report; Android supplies the daily totals shown above.")
+            }
+        }
+    }
+    val pdfReport = remember(reportPeriod, reportTotal, reportData, appUsage, average) {
+        buildString {
+            appendLine("MINDFUL ACTIVITY REPORT")
+            appendLine("Period: ${if (reportPeriod == "Day") "Today" else if (reportPeriod == "Week") "Last 7 days" else "This month"}")
+            appendLine("Generated: ${SimpleDateFormat("d MMM yyyy, HH:mm", Locale.getDefault()).format(Date())}")
+            appendLine()
+            appendLine("TOTAL SCREEN TIME")
+            appendLine(formatDuration(reportTotal))
+            appendLine("Average per day: ${formatDuration(average)}")
+            appendLine()
+            appendLine(if (reportPeriod == "Day") "HOURLY ACTIVITY" else "DAILY ACTIVITY")
+            reportData.forEach { appendLine("${it.label.padEnd(8)} ${formatDuration(it.minutes)}") }
+            if (reportPeriod == "Day") {
+                appendLine()
+                appendLine("MOST USED APPS TODAY")
+                appUsage.take(15).forEach { app ->
+                    appendLine("${app.label}: ${formatDuration(app.minutes)} · ${app.category} · ${app.opens} opens")
+                }
+            }
+            appendLine()
+            appendLine("ABOUT THIS DATA")
+            appendLine("Screen time is the time Android records an app in the foreground.")
+            appendLine("Opens count foreground launches, not notifications or background activity.")
+            appendLine("Data is calculated locally. Android may limit older event history.")
+        }
+    }
+
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+            .padding(horizontal = 20.dp, vertical = 18.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("MINDFUL  /  INSIGHTS", color = accent, fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.6.sp)
+                Text("Your activity", color = Color.White, fontSize = 29.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.6).sp)
+                Text("Understand where your attention goes.", color = soft, fontSize = 12.sp)
+            }
+            androidx.compose.material3.TextButton(onClick = onRefresh, enabled = hasUsageAccess) {
+                Text("Refresh", color = accent)
+            }
+        }
+
+        if (!hasUsageAccess) {
+            Column(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp))
+                    .background(panel).border(1.dp, Color(0xFF33453F), RoundedCornerShape(24.dp)).padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text("YOUR ACTIVITY IS WAITING", color = accent, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp)
+                Text("Connect screen-time access", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                Text("Android needs your permission to show app usage. Your activity stays on this phone.", color = soft, fontSize = 12.sp, lineHeight = 18.sp)
+                Button(onClick = onEnableAccess, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = Color(0xFF062018))) {
+                    Text("Connect usage access", fontWeight = FontWeight.Bold)
+                }
+            }
+        } else {
+            Column(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(27.dp))
+                    .background(Brush.linearGradient(listOf(Color(0xFF1C3B32), Color(0xFF17201E), Color(0xFF15191A))))
+                    .border(1.dp, Color(0xFF365C4E), RoundedCornerShape(27.dp)).padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(9.dp)
+            ) {
+                Text("SCREEN TIME · $periodLabel", color=Color(0xFFB6E9D5), fontSize=9.sp, fontWeight=FontWeight.Bold, letterSpacing=1.4.sp)
+                Text(formatDuration(reportTotal), color=Color.White, fontSize=39.sp, fontWeight=FontWeight.Light, letterSpacing=(-1).sp)
+                Text(
+                    when(reportPeriod) {
+                        "Day" -> "Total time across the apps you used today."
+                        "Month" -> "Combined app time recorded so far this month."
+                        else -> "Combined app time across the last seven days."
+                    },
+                    color=Color(0xFFB5C7C0), fontSize=12.sp, lineHeight=17.sp
+                )
+                Box(Modifier.fillMaxWidth().height(1.dp).background(Color(0x4465DDB5)))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement=Arrangement.SpaceBetween) {
+                    Column(verticalArrangement=Arrangement.spacedBy(3.dp)) {
+                        Text("DAILY AVERAGE", color=soft, fontSize=8.sp, fontWeight=FontWeight.Bold, letterSpacing=1.sp)
+                        Text(formatDuration(average), color=Color.White, fontSize=16.sp, fontWeight=FontWeight.SemiBold)
                     }
-                    if (index != appUsage.lastIndex) Box(Modifier.fillMaxWidth().padding(start = 56.dp).height(1.dp).background(Color(0xFF303034)))
-                }
-            }
-        }
-        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(23.dp)).background(Color(0xFF1C1C1E)).padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("USAGE BY CATEGORY", color = Leaf, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.3.sp)
-            val categories = appUsage.groupBy { it.category }.mapValues { entry -> entry.value.sumOf { it.minutes } }.toList().sortedByDescending { it.second }
-            val categoryTotal = categories.sumOf { it.second }.coerceAtLeast(1L)
-            categories.forEach { (name, minutes) ->
-                val color = when (name) {
-                    "Social" -> Color(0xFFE1306C)
-                    "Games" -> Color(0xFFFF9F0A)
-                    "Education" -> Color(0xFF30D158)
-                    "Entertainment" -> Color(0xFF0A84FF)
-                    "Productivity" -> Color(0xFFBF5AF2)
-                    else -> Color(0xFF8E8E93)
-                }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text(name, color = Ink, fontSize = 12.sp, fontWeight = FontWeight.Medium)
-                    Text(formatDuration(minutes), color = color, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                }
-                Box(Modifier.fillMaxWidth().height(7.dp).clip(RoundedCornerShape(8.dp)).background(Color(0xFF303034))) {
-                    Box(Modifier.fillMaxWidth(minutes.toFloat() / categoryTotal).height(7.dp).clip(RoundedCornerShape(8.dp)).background(color))
-                }
-            }
-        }
-        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(23.dp)).background(Color(0xFF1C1C1E)).padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("HOURLY TIMELINE · TODAY", color = Mint, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp)
-            val peak = (hourlyUsage.maxOfOrNull { it.minutes } ?: 0L).coerceAtLeast(1L)
-            Row(Modifier.fillMaxWidth().height(118.dp), horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.Bottom) {
-                hourlyUsage.forEachIndexed { index, hour ->
-                    Column(Modifier.weight(1f).fillMaxSize(), verticalArrangement = Arrangement.Bottom, horizontalAlignment = Alignment.CenterHorizontally) {
-                        Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.BottomCenter) {
-                            Box(Modifier.fillMaxWidth(0.72f).height((78f * hour.minutes.toFloat() / peak).coerceAtLeast(if (hour.minutes > 0) 3f else 1f).dp).clip(RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp)).background(if (hour.minutes > 0) Brush.verticalGradient(listOf(Mint, Leaf)) else Brush.verticalGradient(listOf(Color(0xFF303034), Color(0xFF303034)))))
-                        }
-                        if (index % 4 == 0) Text(hour.label, color = Muted, fontSize = 8.sp)
+                    Column(horizontalAlignment=Alignment.End, verticalArrangement=Arrangement.spacedBy(3.dp)) {
+                        Text("DAILY INTENTION", color=soft, fontSize=8.sp, fontWeight=FontWeight.Bold, letterSpacing=1.sp)
+                        Text(formatGoal(goalMinutes), color=accent, fontSize=16.sp, fontWeight=FontWeight.SemiBold)
                     }
                 }
             }
-            Text("Foreground time grouped by the hour, based on Android usage events.", color = Muted, fontSize = 10.sp)
         }
-        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(23.dp)).background(Color(0xFF1C1C1E)).padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("SCREEN-TIME REPORT", color = Leaf, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp)
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+
+        Column(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(panel)
+                .border(1.dp, Color(0xFF2B3935), RoundedCornerShape(22.dp)).padding(7.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                 listOf("Day", "Week", "Month").forEach { period ->
                     val selected = reportPeriod == period
-                    Box(Modifier.weight(1f).clip(RoundedCornerShape(10.dp)).background(if (selected) Color(0xFF0A84FF) else Color(0xFF303034)).clickable { reportPeriod = period }.padding(vertical = 9.dp), contentAlignment = Alignment.Center) {
-                        Text(period, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-                    }
+                    val chipColor by animateColorAsState(if (selected) Color(0xFFB5F2D2) else Color.Transparent, tween(220), label="period_chip")
+                    val textColor by animateColorAsState(if (selected) Color(0xFF092319) else soft, tween(220), label="period_text")
+                    Box(
+                        Modifier.weight(1f).clip(RoundedCornerShape(15.dp)).background(chipColor)
+                            .clickable { reportPeriod = period }.padding(vertical=12.dp),
+                        contentAlignment=Alignment.Center
+                    ) { Text(period, color=textColor, fontSize=12.sp, fontWeight=FontWeight.SemiBold) }
                 }
             }
-            val reportData = when (reportPeriod) {
-                "Day" -> hourlyUsage.map { DayUsage(it.label, it.minutes) }
-                "Month" -> monthlyUsage
-                else -> weeklyUsage
+        }
+
+        Column(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(panel)
+                .border(1.dp, Color(0xFF2B3935), RoundedCornerShape(24.dp)).padding(18.dp)
+                .animateContentSize(),
+            verticalArrangement=Arrangement.spacedBy(13.dp)
+        ) {
+            Column(verticalArrangement=Arrangement.spacedBy(4.dp)) {
+                Text(if (reportPeriod == "Day") "WHEN YOU USED YOUR PHONE" else "YOUR SCREEN-TIME TREND", color=accent, fontSize=9.sp, fontWeight=FontWeight.Bold, letterSpacing=1.1.sp)
+                Text(if (reportPeriod == "Day") "Activity by hour" else if (reportPeriod == "Week") "Last seven days" else "Days this month", color=Color.White, fontSize=17.sp, fontWeight=FontWeight.Bold)
+                Text(if (reportPeriod == "Day") "Each bar represents app time during that hour." else "Each bar represents the total app time for one day.", color=soft, fontSize=10.sp)
             }
-            val reportTotal = reportData.sumOf { it.minutes }
-            Text(if (reportPeriod == "Day") formatDuration(reportTotal) + " today" else if (reportPeriod == "Week") formatDuration(reportTotal) + " this week" else formatDuration(reportTotal) + " this month", color = Color.White, fontSize = 23.sp, fontWeight = FontWeight.Bold)
-            val reportPeak = (reportData.maxOfOrNull { it.minutes } ?: 0L).coerceAtLeast(1L)
-            Row(Modifier.fillMaxWidth().height(100.dp), horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.Bottom) {
+            Row(Modifier.fillMaxWidth().height(142.dp), horizontalArrangement=Arrangement.spacedBy(if (reportPeriod == "Month") 2.dp else 5.dp), verticalAlignment=Alignment.Bottom) {
                 reportData.forEachIndexed { index, point ->
-                    Column(Modifier.weight(1f).fillMaxSize(), verticalArrangement = Arrangement.Bottom, horizontalAlignment = Alignment.CenterHorizontally) {
-                        Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.BottomCenter) {
-                            Box(Modifier.fillMaxWidth(0.78f).height((70f * point.minutes.toFloat() / reportPeak).coerceAtLeast(if (point.minutes > 0) 3f else 1f).dp).clip(RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp)).background(Brush.verticalGradient(listOf(Color(0xFF30D158), Color(0xFF0A84FF)))))
+                    val barHeight = (94f * point.minutes.toFloat() / chartPeak).coerceAtLeast(if (point.minutes > 0L) 4f else 2f)
+                    Column(Modifier.weight(1f).fillMaxHeight(), horizontalAlignment=Alignment.CenterHorizontally, verticalArrangement=Arrangement.Bottom) {
+                        Box(Modifier.fillMaxWidth(if (reportPeriod == "Month") 0.76f else 0.66f).height(barHeight.dp)
+                            .clip(RoundedCornerShape(topStart=5.dp, topEnd=5.dp))
+                            .background(if (point.minutes > 0L) Brush.verticalGradient(listOf(Color(0xFF8AF0C7), Color(0xFF35A98A))) else Brush.verticalGradient(listOf(Color(0xFF303B37), Color(0xFF303B37)))))
+                        Spacer(Modifier.height(7.dp))
+                        val showLabel = when(reportPeriod) {
+                            "Day" -> index % 6 == 0
+                            "Month" -> index % 5 == 0 || index == reportData.lastIndex
+                            else -> true
                         }
-                        if (reportPeriod != "Month" || index % 3 == 0 || index == reportData.lastIndex) Text(point.label, color = Muted, fontSize = 8.sp)
+                        Text(if (showLabel) point.label else "", color=soft, fontSize=8.sp, maxLines=1)
                     }
                 }
             }
-            val previousTotal = if (reportPeriod == "Week") weeklyUsage.dropLast(1).sumOf { it.minutes } else 0L
-            if (reportPeriod == "Week" && previousTotal > 0) {
-                val change = ((reportTotal - previousTotal).toDouble() / previousTotal * 100).toInt()
-                Text(if (change >= 0) "$change% vs earlier days" else "${-change}% lower than earlier days", color = if (change > 0) Color(0xFFFF9F0A) else Mint, fontSize = 11.sp)
-            } else {
-                Text("Historical totals depend on the usage records retained by Android.", color = Muted, fontSize = 10.sp)
-            }
+            Text("Times are rounded to whole minutes. Android may not retain every older event.", color=soft, fontSize=9.sp, lineHeight=14.sp)
         }
-        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(23.dp)).background(Color(0xFF102820)).padding(18.dp), verticalArrangement = Arrangement.spacedBy(13.dp)) {
-            Text("LAST 7 DAYS", color = Mint, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.3.sp)
-            if (!hasUsageAccess) {
-                Text("Connect usage access to build your weekly trend.", color = soft, fontSize = 12.sp)
-            } else {
-                val maxDay = (weeklyUsage.maxOfOrNull { it.minutes } ?: 0L).coerceAtLeast(1L)
-                Row(Modifier.fillMaxWidth().height(132.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Bottom) {
-                    weeklyUsage.forEach { day ->
-                        Column(Modifier.weight(1f).fillMaxSize(), verticalArrangement = Arrangement.Bottom, horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text(if (day.minutes > 0) formatDuration(day.minutes) else "—", color = soft, fontSize = 8.sp, maxLines = 1)
-                            Spacer(Modifier.height(5.dp))
-                            Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.BottomCenter) {
-                                Box(Modifier.fillMaxWidth(0.72f).height((92f * day.minutes.toFloat() / maxDay).coerceAtLeast(if (day.minutes > 0) 5f else 2f).dp).clip(RoundedCornerShape(topStart = 7.dp, topEnd = 7.dp)).background(Brush.verticalGradient(listOf(Mint, Leaf))))
+
+        if (reportPeriod == "Day" && hasUsageAccess) {
+            Column(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(23.dp)).background(panel)
+                    .border(1.dp, Color(0xFF2B3935), RoundedCornerShape(23.dp)).padding(17.dp),
+                verticalArrangement=Arrangement.spacedBy(12.dp)
+            ) {
+                Column(verticalArrangement=Arrangement.spacedBy(3.dp)) {
+                    Text("APP ACTIVITY", color=accent, fontSize=9.sp, fontWeight=FontWeight.Bold, letterSpacing=1.2.sp)
+                    Text("Most used today", color=Color.White, fontSize=17.sp, fontWeight=FontWeight.Bold)
+                    Text("Time shows how long each app was open in the foreground.", color=soft, fontSize=10.sp)
+                }
+                if (appUsage.isEmpty()) {
+                    Text("No app activity recorded today yet.", color=soft, fontSize=12.sp)
+                } else {
+                    appUsage.take(10).forEachIndexed { index, app ->
+                        Row(Modifier.fillMaxWidth().padding(vertical=5.dp), verticalAlignment=Alignment.CenterVertically, horizontalArrangement=Arrangement.spacedBy(11.dp)) {
+                            Box(Modifier.size(42.dp).clip(RoundedCornerShape(13.dp)).background(appAccent(app.packageName).copy(alpha=0.15f)), contentAlignment=Alignment.Center) {
+                                AndroidView(
+                                    factory = { context -> ImageView(context).apply {
+                                        scaleType = ImageView.ScaleType.FIT_CENTER
+                                        try { setImageDrawable(context.packageManager.getApplicationIcon(app.packageName)) }
+                                        catch (_: Exception) { setImageResource(android.R.drawable.sym_def_app_icon) }
+                                    } },
+                                    update = { view ->
+                                        try { view.setImageDrawable(view.context.packageManager.getApplicationIcon(app.packageName)) }
+                                        catch (_: Exception) { view.setImageResource(android.R.drawable.sym_def_app_icon) }
+                                    },
+                                    modifier = Modifier.size(34.dp)
+                                )
                             }
-                            Spacer(Modifier.height(6.dp))
-                            Text(day.label, color = soft, fontSize = 9.sp, fontWeight = FontWeight.Medium)
+                            Column(Modifier.weight(1f), verticalArrangement=Arrangement.spacedBy(4.dp)) {
+                                Text(app.label, color=Color.White, fontSize=13.sp, fontWeight=FontWeight.SemiBold, maxLines=1)
+                                Text(app.category, color=soft, fontSize=10.sp)
+                                Box(Modifier.fillMaxWidth().height(4.dp).clip(CircleShape).background(Color(0xFF303B37))) {
+                                    val fraction = app.minutes.toFloat() / appUsage.first().minutes.coerceAtLeast(1L)
+                                    Box(Modifier.fillMaxWidth(fraction.coerceIn(0f,1f)).height(4.dp).clip(CircleShape).background(appAccent(app.packageName)))
+                                }
+                                Text(if (app.opens == 1) "Opened once" else if (app.opens > 1) "Opened ${app.opens} times" else "Open count unavailable", color=soft, fontSize=9.sp)
+                            }
+                            Text(formatDuration(app.minutes), color=Color.White, fontSize=13.sp, fontWeight=FontWeight.Bold, tabularNums=true)
                         }
+                        if (index != appUsage.take(10).lastIndex) Box(Modifier.fillMaxWidth().padding(start=53.dp).height(1.dp).background(Color(0xFF2A3531)))
                     }
                 }
-                Text("Daily app foreground time, calculated on this device.", color = soft, fontSize = 10.sp)
             }
         }
-        InfoTile("Your daily intention", formatGoal(goalMinutes), "A personal boundary you can change at any time.")
-        InfoTile("Privacy", "On this device", "Usage totals are calculated locally. MINDFUL does not upload your screen-time data.")
+
+        Column(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(23.dp)).background(panel)
+                .border(1.dp, Color(0xFF2B3935), RoundedCornerShape(23.dp)).padding(17.dp),
+            verticalArrangement=Arrangement.spacedBy(11.dp)
+        ) {
+            Column(verticalArrangement=Arrangement.spacedBy(3.dp)) {
+                Text("APP CATEGORIES · TODAY", color=accent, fontSize=9.sp, fontWeight=FontWeight.Bold, letterSpacing=1.1.sp)
+                Text("Where your time goes", color=Color.White, fontSize=17.sp, fontWeight=FontWeight.Bold)
+                Text("Apps are grouped by their Android category or name.", color=soft, fontSize=10.sp)
+            }
+            if (categoryTotals.isEmpty()) {
+                Text("Category insights will appear after apps record activity.", color=soft, fontSize=11.sp)
+            } else {
+                categoryTotals.forEach { (name, minutes) ->
+                    val color = when(name) {
+                        "Social" -> Color(0xFFE779A6)
+                        "Games" -> Color(0xFFFFB45E)
+                        "Education" -> Color(0xFF65DDB5)
+                        "Entertainment" -> Color(0xFF72AFFF)
+                        "Productivity" -> Color(0xFFC59BFF)
+                        else -> Color(0xFF9CA7A2)
+                    }
+                    val fraction = minutes.toFloat() / categoryTotal
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement=Arrangement.SpaceBetween, verticalAlignment=Alignment.CenterVertically) {
+                        Text(name, color=Color.White, fontSize=12.sp, fontWeight=FontWeight.Medium)
+                        Text("${formatDuration(minutes)}  ·  ${(fraction*100).toInt()}%", color=color, fontSize=11.sp, fontWeight=FontWeight.SemiBold)
+                    }
+                    Box(Modifier.fillMaxWidth().height(6.dp).clip(CircleShape).background(Color(0xFF303B37))) {
+                        Box(Modifier.fillMaxWidth(fraction.coerceIn(0f,1f)).height(6.dp).clip(CircleShape).background(color))
+                    }
+                }
+            }
+        }
+
+        Column(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(23.dp)).background(Color(0xFF192B25))
+                .border(1.dp, Color(0xFF345C4C), RoundedCornerShape(23.dp)).padding(17.dp),
+            verticalArrangement=Arrangement.spacedBy(9.dp)
+        ) {
+            Text("HOW TO READ THIS", color=accent, fontSize=9.sp, fontWeight=FontWeight.Bold, letterSpacing=1.2.sp)
+            Text("Your activity, explained", color=Color.White, fontSize=17.sp, fontWeight=FontWeight.Bold)
+            Text("Screen time", color=Color(0xFFB5F2D2), fontSize=12.sp, fontWeight=FontWeight.SemiBold)
+            Text("How long Android records an app as visible and in the foreground. Background downloads and notifications are not counted.", color=soft, fontSize=10.sp, lineHeight=15.sp)
+            Text("Opens", color=Color(0xFFB5F2D2), fontSize=12.sp, fontWeight=FontWeight.SemiBold)
+            Text("How many times an app came to the foreground. It does not count every tap inside an app.", color=soft, fontSize=10.sp, lineHeight=15.sp)
+            Text("Categories", color=Color(0xFFB5F2D2), fontSize=12.sp, fontWeight=FontWeight.SemiBold)
+            Text("Groups such as Social, Games and Education are estimates based on Android app labels and categories.", color=soft, fontSize=10.sp, lineHeight=15.sp)
+        }
+
+        Column(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(23.dp)).background(panel)
+                .border(1.dp, Color(0xFF2B3935), RoundedCornerShape(23.dp)).padding(17.dp),
+            verticalArrangement=Arrangement.spacedBy(11.dp)
+        ) {
+            Text("TAKE YOUR DATA WITH YOU", color=accent, fontSize=9.sp, fontWeight=FontWeight.Bold, letterSpacing=1.2.sp)
+            Text("Export activity report", color=Color.White, fontSize=18.sp, fontWeight=FontWeight.Bold)
+            Text("Save the selected ${reportPeriod.lowercase(Locale.getDefault())} report as a file. CSV works with spreadsheets; PDF is easy to read and share.", color=soft, fontSize=11.sp, lineHeight=16.sp)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement=Arrangement.spacedBy(9.dp)) {
+                Button(
+                    onClick = { onExportCsv(reportPeriod, csvReport) },
+                    modifier = Modifier.weight(1f).height(48.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor=accent, contentColor=Color(0xFF062018)),
+                    shape=RoundedCornerShape(14.dp)
+                ) { Text("Export CSV", fontSize=12.sp, fontWeight=FontWeight.Bold) }
+                androidx.compose.material3.OutlinedButton(
+                    onClick = { onExportPdf(reportPeriod, pdfReport) },
+                    modifier = Modifier.weight(1f).height(48.dp),
+                    shape=RoundedCornerShape(14.dp)
+                ) { Text("Export PDF", color=Color.White, fontSize=12.sp, fontWeight=FontWeight.Bold) }
+            }
+            Text("Only the report you choose is written to the location you select. MINDFUL does not upload it.", color=soft, fontSize=9.sp, lineHeight=14.sp)
+        }
+        Text("Activity records are supplied by Android and may be limited by device settings or retention.", color=soft, fontSize=9.sp, lineHeight=14.sp)
     }
 }
 
