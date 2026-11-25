@@ -1043,12 +1043,14 @@ private fun InsightsScreen(
             Row(Modifier.fillMaxWidth(), horizontalArrangement=Arrangement.spacedBy(9.dp)) {
                 Button(
                     onClick = { onExportCsv(reportPeriod, csvReport) },
+                    enabled = hasUsageAccess,
                     modifier = Modifier.weight(1f).height(48.dp),
                     colors = ButtonDefaults.buttonColors(containerColor=accent, contentColor=Color(0xFF062018)),
                     shape=RoundedCornerShape(14.dp)
                 ) { Text("Export CSV", fontSize=12.sp, fontWeight=FontWeight.Bold) }
                 androidx.compose.material3.OutlinedButton(
                     onClick = { onExportPdf(reportPeriod, pdfReport) },
+                    enabled = hasUsageAccess,
                     modifier = Modifier.weight(1f).height(48.dp),
                     shape=RoundedCornerShape(14.dp)
                 ) { Text("Export PDF", color=Color.White, fontSize=12.sp, fontWeight=FontWeight.Bold) }
