@@ -127,6 +127,7 @@ class MainActivity : ComponentActivity() {
     private var overlayAllowed by mutableStateOf(false)
     private var overlayEnabled by mutableStateOf(false)
     private var adultProtectionActive by mutableStateOf(false)
+    private var websiteLockCount by mutableStateOf(0)
     private var focusEndTime by mutableStateOf(0L)
     private var focusBlockingReady by mutableStateOf(false)
 
@@ -135,6 +136,7 @@ class MainActivity : ComponentActivity() {
         refreshUsage()
         refreshOverlayState()
         refreshAdultProtectionState()
+        websiteLockCount = WebsiteLockStore.count(this)
         refreshFocusState()
         refreshFocusBlockingState()
         setContent {
@@ -154,6 +156,8 @@ class MainActivity : ComponentActivity() {
                         overlayAllowed = overlayAllowed,
                         overlayEnabled = overlayEnabled,
                         adultProtectionActive = adultProtectionActive,
+                        websiteLockCount = websiteLockCount,
+                        onLockWebsite = { rawDomain -> lockWebsite(rawDomain) },
                         onEnableAdultProtection = { requestAdultProtection() },
                         onEnableOverlay = { enableOverlay() },
                         onDisableOverlay = { disableOverlay() },
@@ -174,6 +178,7 @@ class MainActivity : ComponentActivity() {
         refreshUsage()
         refreshOverlayState()
         refreshAdultProtectionState()
+        websiteLockCount = WebsiteLockStore.count(this)
         refreshFocusState()
         refreshFocusBlockingState()
     }
@@ -231,6 +236,16 @@ class MainActivity : ComponentActivity() {
         } else {
             startAdultProtectionService()
         }
+    }
+
+    private fun lockWebsite(rawDomain: String): Boolean {
+        val added = WebsiteLockStore.add(this, rawDomain)
+        if (!added) return false
+        websiteLockCount = WebsiteLockStore.count(this)
+        // Save first (encrypted and local), then request Android VPN consent if needed.
+        // The VPN service loads the private list before handling DNS queries.
+        if (VpnService.prepare(this) != null) requestAdultProtection() else startAdultProtectionService()
+        return true
     }
 
     private fun startAdultProtectionService() {
@@ -463,6 +478,8 @@ private fun MindfulApp(
     overlayAllowed: Boolean,
     overlayEnabled: Boolean,
     adultProtectionActive: Boolean,
+    websiteLockCount: Int,
+    onLockWebsite: (String) -> Boolean,
     onEnableAdultProtection: () -> Unit,
     onEnableOverlay: () -> Unit,
     onDisableOverlay: () -> Unit,
@@ -487,6 +504,7 @@ private fun MindfulApp(
                     "Today" -> HomeScreen(hasUsageAccess, trackedMinutes, goalMinutes, onEnableAccess, onRefresh, onGoalChange, overlayAllowed, overlayEnabled, adultProtectionActive, onEnableAdultProtection, onEnableOverlay, onDisableOverlay)
                     "Digital Monitor" -> InsightsScreen(hasUsageAccess, trackedMinutes, appUsage, weeklyUsage, monthlyUsage, hourlyUsage, goalMinutes, onEnableAccess)
                     "Focus" -> FocusScreen(goalMinutes, onGoalChange, focusEndTime, focusBlockingReady, onEnableFocusBlocking, onStartFocus, onStopFocus)
+                    "Website Lock" -> WebsiteLockScreen(websiteLockCount, adultProtectionActive, onLockWebsite)
                     else -> AccountScreen(hasUsageAccess, onEnableAccess, onRefresh)
                 }
             }
@@ -875,6 +893,80 @@ private fun FocusScreen(
 }
 
 @androidx.compose.runtime.Composable
+private fun WebsiteLockScreen(
+    lockedCount: Int,
+    vpnActive: Boolean,
+    onLockWebsite: (String) -> Boolean
+) {
+    var domainInput by remember { mutableStateOf("") }
+    var showConfirmation by remember { mutableStateOf(false) }
+    var errorMessage by remember { mutableStateOf<String?>(null) }
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(22.dp),
+        verticalArrangement = Arrangement.spacedBy(18.dp)
+    ) {
+        ScreenHeading("Website Lock", "Make a distracting website inaccessible and keep its address private.")
+        Column(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(25.dp))
+                .background(Brush.linearGradient(listOf(Color(0xFF173B30), Color(0xFF1C1C1E))))
+                .border(1.dp, Color(0xFF315C4D), RoundedCornerShape(25.dp)).padding(19.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Text("PRIVATE COMMITMENT", color = Mint, fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp)
+            Text("$lockedCount", color = Color.White, fontSize = 42.sp, fontWeight = FontWeight.Bold)
+            Text("WEBSITES LOCKED", color = Color(0xFFB7C9C1), fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp)
+            Text("Locked addresses are encrypted on this device and are never shown in this screen.", color = Color(0xFFD4E5DD), fontSize = 12.sp, lineHeight = 18.sp)
+        }
+        Column(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(23.dp)).background(Color(0xFF1C1C1E))
+                .border(1.dp, Color(0xFF38383A), RoundedCornerShape(23.dp)).padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Text("ADD A WEBSITE", color = Mint, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.3.sp)
+            androidx.compose.material3.OutlinedTextField(
+                value = domainInput,
+                onValueChange = { domainInput = it; errorMessage = null },
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+                label = { Text("Paste website address") },
+                placeholder = { Text("example.com") }
+            )
+            Button(
+                onClick = { showConfirmation = true },
+                enabled = domainInput.isNotBlank(),
+                modifier = Modifier.fillMaxWidth().height(51.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = Mint, contentColor = Color(0xFF061712))
+            ) { Text("LOCK FOREVER", fontWeight = FontWeight.Bold) }
+            if (errorMessage != null) Text(errorMessage!!, color = Color(0xFFFF9F0A), fontSize = 11.sp)
+        }
+        InfoTile(
+            "Device filtering",
+            if (vpnActive) "Protection active" else "VPN permission required",
+            if (vpnActive) "MINDFUL is filtering DNS requests. Some apps or encrypted-DNS configurations may bypass DNS filtering." else "Android will ask you to approve MINDFUL's local VPN so it can filter website lookups."
+        )
+        Text("Your private list stays encrypted on this phone. MINDFUL does not upload website addresses or browsing history.", color = Muted, fontSize = 11.sp, lineHeight = 17.sp)
+    }
+    if (showConfirmation) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { showConfirmation = false },
+            title = { Text("Lock this website forever?") },
+            text = { Text("After locking, its address disappears from MINDFUL. There is no in-app unlock option. Android's VPN protection must remain enabled for filtering to work.") },
+            confirmButton = {
+                Button(onClick = {
+                    val accepted = onLockWebsite(domainInput)
+                    domainInput = ""
+                    errorMessage = if (accepted) null else "That address is invalid or has already been locked."
+                    showConfirmation = false
+                }) { Text("Lock forever") }
+            },
+            dismissButton = {
+                androidx.compose.material3.TextButton(onClick = { showConfirmation = false }) { Text("Cancel") }
+            }
+        )
+    }
+}
+
+@androidx.compose.runtime.Composable
 private fun AccountScreen(hasUsageAccess: Boolean, onEnableAccess: () -> Unit, onRefresh: () -> Unit) {
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(22.dp),
@@ -929,7 +1021,7 @@ private fun InfoTile(title: String, value: String, detail: String) {
 
 @androidx.compose.runtime.Composable
 private fun BottomNavigation(selectedTab: String, onSelect: (String) -> Unit) {
-    val tabs = listOf("Today" to "⌂", "Digital Monitor" to "◷", "Focus" to "◎", "You" to "◌")
+    val tabs = listOf("Today" to "⌂", "Digital Monitor" to "◷", "Focus" to "◎", "Website Lock" to "⊘", "You" to "◌")
     Row(
         Modifier.fillMaxWidth().background(Color(0xFF111114)).border(1.dp, Color(0xFF303036)).padding(horizontal = 12.dp, vertical = 9.dp),
         horizontalArrangement = Arrangement.SpaceAround,
