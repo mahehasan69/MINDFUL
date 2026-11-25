@@ -45,8 +45,8 @@ object WebsiteLockStore {
             val buffer = ByteBuffer.wrap(packed)
             val ivLength = buffer.int
             if (ivLength !in 12..16 || buffer.remaining() <= ivLength) return emptySet()
-            val iv = ByteArray(ivLength).also(buffer::get)
-            val encrypted = ByteArray(buffer.remaining()).also(buffer::get)
+            val iv = ByteArray(ivLength).also { buffer.get(it) }
+            val encrypted = ByteArray(buffer.remaining()).also { buffer.get(it) }
             val cipher = Cipher.getInstance(TRANSFORMATION)
             cipher.init(Cipher.DECRYPT_MODE, getOrCreateKey(), GCMParameterSpec(128, iv))
             cipher.doFinal(encrypted).toString(Charsets.UTF_8)
