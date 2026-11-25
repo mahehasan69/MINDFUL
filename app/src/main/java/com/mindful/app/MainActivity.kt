@@ -666,7 +666,7 @@ private fun HomeScreen(
                 drawRoundRect(Color(0xFF020B08), topLeft = androidx.compose.ui.geometry.Offset(cx - 25f, cy + 51f), size = androidx.compose.ui.geometry.Size(50f, 8f), cornerRadius = androidx.compose.ui.geometry.CornerRadius(5f))
             }
             Text(if (hasUsageAccess) formatDuration(trackedMinutes) else "— : —", color = Color.White, fontSize = 39.sp, fontWeight = FontWeight.Light, letterSpacing = 1.sp)
-            Text("SOCIAL SCREEN TIME TODAY", color = Color(0xFF98989D), fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.6.sp)
+            Text("TOTAL SCREEN TIME TODAY", color = Color(0xFF98989D), fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.6.sp)
             if (!hasUsageAccess) {
                 Button(onClick = onEnableAccess, modifier = Modifier.fillMaxWidth().padding(top = 8.dp).height(48.dp), shape = RoundedCornerShape(16.dp), colors = ButtonDefaults.buttonColors(containerColor = Mint, contentColor = dark)) { Text("Connect screen time  →", fontWeight = FontWeight.Bold) }
             } else {
@@ -986,7 +986,7 @@ private fun FocusScreen(
         Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(Color(0xFF1C1C1E)).padding(18.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
             Text("YOUR DAILY INTENTION", color = Leaf, fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
             Text(formatGoal(goalMinutes), color = Ink, fontSize = 27.sp, fontWeight = FontWeight.Bold)
-            Text("Your social-app screen-time goal. Focus sessions are separate from this daily limit.", color = Muted, fontSize = 11.sp, lineHeight = 16.sp)
+            Text("Your daily screen-time goal across launchable apps. Focus sessions are separate from this limit.", color = Muted, fontSize = 11.sp, lineHeight = 16.sp)
         }
         Text("A small promise to yourself", color = Ink, fontSize = 16.sp, fontWeight = FontWeight.Bold)
         Text("Put your phone aside when you can. Your session timer continues if you leave MINDFUL or lock your screen.", color = Muted, fontSize = 12.sp, lineHeight = 18.sp)
