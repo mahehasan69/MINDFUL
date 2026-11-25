@@ -1048,6 +1048,15 @@ private fun InsightsScreen(
             }
         }
 
+        PersonalInsights(
+            trackedMinutes = trackedMinutes,
+            appUsage = appUsage.map { PersonalAppUsage(it.label, it.minutes, it.opens, it.category) },
+            weeklyUsage = weeklyUsage.map { PersonalDay(it.label, it.minutes) },
+            monthlyUsage = monthlyUsage.map { PersonalDay(it.label, it.minutes) },
+            hourlyUsage = hourlyUsage.map { PersonalHour(it.label, it.minutes) },
+            goalMinutes = goalMinutes
+        )
+
         Column(
             Modifier.fillMaxWidth().clip(RoundedCornerShape(23.dp)).background(Color(0xFF192B25))
                 .border(1.dp, Color(0xFF345C4C), RoundedCornerShape(23.dp)).padding(17.dp),
