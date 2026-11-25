@@ -22,10 +22,15 @@ import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import java.util.Calendar
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.abs
 
 class FloatingAssistantService : Service() {
     private val handler = Handler(Looper.getMainLooper())
+    private val usageExecutor = Executors.newSingleThreadExecutor()
+    private val usageRefreshRunning = AtomicBoolean(false)
+    @Volatile private var destroyed = false
     private var windowManager: WindowManager? = null
     private var bubble: LinearLayout? = null
     private var counter: TextView? = null
@@ -155,22 +160,36 @@ class FloatingAssistantService : Service() {
     }
 
     private fun updateCounter() {
-        val start = Calendar.getInstance().apply {
-            set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0)
-            set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
-        }.timeInMillis
-        val manager = getSystemService(Context.USAGE_STATS_SERVICE) as UsageStatsManager
-        val stats = manager.queryAndAggregateUsageStats(start, System.currentTimeMillis())
-        val socialPackages = setOf(
-            "com.facebook.katana", "com.instagram.android", "com.zhiliaoapp.musically",
-            "com.google.android.youtube", "com.twitter.android", "com.snapchat.android",
-            "com.reddit.frontpage", "com.threads"
-        )
-        val minutes = stats.filterKeys { it in socialPackages }.values.sumOf { it.totalTimeInForeground } / 60_000L
-        val label = String.format("%dh %02dm", minutes / 60, minutes % 60)
-        counter?.text = if (expanded) "$label today" else label
-
-        updateReelCounter()
+        if (!usageRefreshRunning.compareAndSet(false, true)) return
+        usageExecutor.execute {
+            try {
+                val start = Calendar.getInstance().apply {
+                    set(Calendar.HOUR_OF_DAY, 0)
+                    set(Calendar.MINUTE, 0)
+                    set(Calendar.SECOND, 0)
+                    set(Calendar.MILLISECOND, 0)
+                }.timeInMillis
+                val manager = getSystemService(Context.USAGE_STATS_SERVICE) as UsageStatsManager
+                val stats = manager.queryAndAggregateUsageStats(start, System.currentTimeMillis())
+                val socialPackages = setOf(
+                    "com.facebook.katana", "com.instagram.android", "com.zhiliaoapp.musically",
+                    "com.google.android.youtube", "com.twitter.android", "com.snapchat.android",
+                    "com.reddit.frontpage", "com.threads"
+                )
+                val minutes = stats.filterKeys { it in socialPackages }.values.sumOf { it.totalTimeInForeground } / 60_000L
+                val label = String.format("%dh %02dm", minutes / 60, minutes % 60)
+                handler.post {
+                    if (!destroyed) {
+                        counter?.text = if (expanded) "$label today" else label
+                        updateReelCounter()
+                    }
+                }
+            } catch (_: Exception) {
+                // Keep the last displayed value if Android temporarily withholds usage history.
+            } finally {
+                usageRefreshRunning.set(false)
+            }
+        }
     }
 
     private fun updateReelCounter() {
@@ -185,6 +204,8 @@ class FloatingAssistantService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int = START_STICKY
 
     override fun onDestroy() {
+        destroyed = true
+        usageExecutor.shutdownNow()
         handler.removeCallbacks(refreshTask)
         try { bubble?.let { windowManager?.removeView(it) } } catch (_: Exception) {}
         bubble = null
