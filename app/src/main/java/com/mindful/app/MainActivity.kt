@@ -473,7 +473,8 @@ class MainActivity : ComponentActivity() {
         var currentPackage: String? = null
         var currentStart = 0L
         fun addHourly(from: Long, to: Long) {
-            if (currentPackage == null || currentPackage !in trackedPackages) return
+            val packageName = currentPackage ?: return
+            if (packageName !in trackedPackages) return
             var cursor = maxOf(from, todayStart)
             while (cursor < to) {
                 val cal = Calendar.getInstance().apply { timeInMillis = cursor }
