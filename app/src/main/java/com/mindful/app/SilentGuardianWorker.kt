@@ -12,6 +12,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Process
+import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import androidx.work.Worker
 import androidx.work.WorkerParameters
@@ -83,9 +84,10 @@ class SilentGuardianWorker(
     }
 
     private fun canPostNotifications(context: Context): Boolean {
-        return Build.VERSION.SDK_INT < 33 ||
+        val runtimePermissionGranted = Build.VERSION.SDK_INT < 33 ||
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) ==
             PackageManager.PERMISSION_GRANTED
+        return runtimePermissionGranted && NotificationManagerCompat.from(context).areNotificationsEnabled()
     }
 
     private fun postAlert(context: Context, usedMinutes: Long, goalMinutes: Int, threshold: Int) {
