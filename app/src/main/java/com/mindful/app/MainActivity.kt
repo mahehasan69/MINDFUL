@@ -361,7 +361,14 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun launchablePackageNames(): Set<String> = packageManager.getInstalledApplications(0)
+        .asSequence()
+        .filter { it.packageName != packageName && packageManager.getLaunchIntentForPackage(it.packageName) != null }
+        .map { it.packageName }
+        .toSet()
+
     private fun collectDailyTotals(manager: UsageStatsManager, start: Long, end: Long): Map<String, Long> {
+        val trackedPackages = launchablePackageNames()
         val formatter = SimpleDateFormat("yyyyMMdd", Locale.US)
         val totals = linkedMapOf<String, Long>()
         val cursor = Calendar.getInstance().apply {
@@ -378,7 +385,7 @@ class MainActivity : ComponentActivity() {
         val dailyStats = manager.queryUsageStats(UsageStatsManager.INTERVAL_DAILY, start, end)
         dailyStats.forEach { stat ->
             val firstUse = stat.firstTimeStamp
-            if (firstUse > 0L) {
+            if (stat.packageName in trackedPackages && firstUse > 0L) {
                 val key = formatter.format(Date(firstUse))
                 if (totals.containsKey(key)) {
                     totals[key] = (totals[key] ?: 0L) + stat.totalTimeInForeground
@@ -390,6 +397,7 @@ class MainActivity : ComponentActivity() {
 
     private fun collectHourlyTotals(manager: UsageStatsManager, start: Long, end: Long): List<HourUsage> {
         val totals = LongArray(24)
+        val trackedPackages = launchablePackageNames()
         val activeSince = mutableMapOf<String, Long>()
         fun addInterval(from: Long, to: Long) {
             var cursor = from.coerceAtLeast(start)
@@ -410,7 +418,7 @@ class MainActivity : ComponentActivity() {
         while (events.hasNextEvent()) {
             events.getNextEvent(event)
             val pkg = event.packageName ?: continue
-            if (pkg == packageName) continue
+            if (pkg !in trackedPackages) continue
             val foreground = event.eventType == android.app.usage.UsageEvents.Event.ACTIVITY_RESUMED ||
                 event.eventType == android.app.usage.UsageEvents.Event.MOVE_TO_FOREGROUND
             val background = event.eventType == android.app.usage.UsageEvents.Event.ACTIVITY_PAUSED ||
@@ -430,13 +438,14 @@ class MainActivity : ComponentActivity() {
 
     private fun collectOpenCounts(manager: UsageStatsManager, start: Long, end: Long): Map<String, Int> {
         val counts = mutableMapOf<String, Int>()
+        val trackedPackages = launchablePackageNames()
         val active = mutableSetOf<String>()
         val events = manager.queryEvents(start, end)
         val event = android.app.usage.UsageEvents.Event()
         while (events.hasNextEvent()) {
             events.getNextEvent(event)
             val pkg = event.packageName ?: continue
-            if (pkg == packageName) continue
+            if (pkg !in trackedPackages) continue
             val foreground = event.eventType == android.app.usage.UsageEvents.Event.ACTIVITY_RESUMED ||
                 event.eventType == android.app.usage.UsageEvents.Event.MOVE_TO_FOREGROUND
             val background = event.eventType == android.app.usage.UsageEvents.Event.ACTIVITY_PAUSED ||
