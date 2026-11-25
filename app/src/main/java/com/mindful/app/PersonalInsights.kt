@@ -186,7 +186,7 @@ internal fun PersonalInsights(
 }
 
 @Composable
-private fun InsightPanel(panel: Color, content: @Composable ColumnScope.() -> Unit) {
+private fun InsightPanel(panel: Color, accent: Color = Color(0xFF65DDB5), content: @Composable ColumnScope.() -> Unit) {
     Column(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(panel)
             .border(1.dp, Color(0xFF2B3935), RoundedCornerShape(22.dp)).padding(17.dp),
