@@ -405,13 +405,15 @@ class MainActivity : ComponentActivity() {
         val todayStats = manager.queryAndAggregateUsageStats(todayStart, now)
         val openCounts = mutableMapOf<String, Int>()
         val launchEvents = manager.queryEvents(todayStart, now)
-        val launchEvent = android.app.usage.UsageEvents.Event()
-        while (launchEvents.hasNextEvent()) {
-            launchEvents.getNextEvent(launchEvent)
-            if (launchEvent.eventType == android.app.usage.UsageEvents.Event.ACTIVITY_RESUMED ||
-                launchEvent.eventType == android.app.usage.UsageEvents.Event.MOVE_TO_FOREGROUND) {
-                val pkg = launchEvent.packageName
-                if (pkg != packageName) openCounts[pkg] = (openCounts[pkg] ?: 0) + 1
+        if (launchEvents != null) {
+            val launchEvent = android.app.usage.UsageEvents.Event()
+            while (launchEvents.hasNextEvent()) {
+                launchEvents.getNextEvent(launchEvent)
+                if (launchEvent.eventType == android.app.usage.UsageEvents.Event.ACTIVITY_RESUMED ||
+                    launchEvent.eventType == android.app.usage.UsageEvents.Event.MOVE_TO_FOREGROUND) {
+                    val pkg = launchEvent.packageName
+                    if (pkg != packageName) openCounts[pkg] = (openCounts[pkg] ?: 0) + 1
+                }
             }
         }
         val launchableApps = packageManager.getInstalledApplications(0)
@@ -441,7 +443,7 @@ class MainActivity : ComponentActivity() {
             set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0)
             set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
         }.timeInMillis
-        val dailyStats = manager.queryUsageStats(UsageStatsManager.INTERVAL_DAILY, monthStart, now)
+        val dailyStats = manager.queryUsageStats(UsageStatsManager.INTERVAL_DAILY, monthStart, now) ?: emptyList()
         val monthFormatter = SimpleDateFormat("d", Locale.getDefault())
         val monthMap = linkedMapOf<String, Long>()
         val monthDays = Calendar.getInstance().get(Calendar.DAY_OF_MONTH)
@@ -472,24 +474,26 @@ class MainActivity : ComponentActivity() {
                 cursor = end
             }
         }
-        while (todayEvents.hasNextEvent()) {
-            todayEvents.getNextEvent(todayEvent)
-            val type = todayEvent.eventType
-            val resumed = type == android.app.usage.UsageEvents.Event.ACTIVITY_RESUMED ||
-                type == android.app.usage.UsageEvents.Event.MOVE_TO_FOREGROUND
-            val paused = type == android.app.usage.UsageEvents.Event.ACTIVITY_PAUSED ||
-                type == android.app.usage.UsageEvents.Event.MOVE_TO_BACKGROUND
-            if (resumed) {
-                if (currentPackage != null) addHourly(currentStart, todayEvent.timeStamp)
-                currentPackage = todayEvent.packageName
-                currentStart = todayEvent.timeStamp
-            } else if (paused && currentPackage == todayEvent.packageName) {
-                addHourly(currentStart, todayEvent.timeStamp)
-                currentPackage = null
-                currentStart = 0L
+        if (todayEvents != null) {
+            while (todayEvents.hasNextEvent()) {
+                todayEvents.getNextEvent(todayEvent)
+                val type = todayEvent.eventType
+                val resumed = type == android.app.usage.UsageEvents.Event.ACTIVITY_RESUMED ||
+                    type == android.app.usage.UsageEvents.Event.MOVE_TO_FOREGROUND
+                val paused = type == android.app.usage.UsageEvents.Event.ACTIVITY_PAUSED ||
+                    type == android.app.usage.UsageEvents.Event.MOVE_TO_BACKGROUND
+                if (resumed) {
+                    if (currentPackage != null) addHourly(currentStart, todayEvent.timeStamp)
+                    currentPackage = todayEvent.packageName
+                    currentStart = todayEvent.timeStamp
+                } else if (paused && currentPackage == todayEvent.packageName) {
+                    addHourly(currentStart, todayEvent.timeStamp)
+                    currentPackage = null
+                    currentStart = 0L
+                }
             }
+            if (currentPackage != null) addHourly(currentStart, now)
         }
-        if (currentPackage != null) addHourly(currentStart, now)
         val hourly = hourTotals.mapIndexed { hour, millis ->
             HourUsage(String.format(Locale.getDefault(), "%02d", hour), millis / 60_000L)
         }
@@ -511,7 +515,7 @@ class MainActivity : ComponentActivity() {
             }
             weekMap[dayFormatter.format(day.time)] = 0L
         }
-        val weekDailyStats = manager.queryUsageStats(UsageStatsManager.INTERVAL_DAILY, weekStart, now)
+        val weekDailyStats = manager.queryUsageStats(UsageStatsManager.INTERVAL_DAILY, weekStart, now) ?: emptyList()
         weekDailyStats.forEach { stat ->
             if (stat.packageName !in trackedPackages) return@forEach
             val key = dayFormatter.format(Date(stat.firstTimeStamp))
