@@ -1,5 +1,9 @@
 package com.mindful.app
 
+import android.Manifest
+import android.app.Activity
+import android.content.pm.PackageManager
+import android.os.Build
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
@@ -63,6 +67,7 @@ internal fun PersonalInsights(
         )
     }
     var reduction by remember { mutableFloatStateOf(30f) }
+    var guardianEnabled by remember { mutableStateOf(prefs.getBoolean("guardian_alerts_enabled", false)) }
     val accent = Color(0xFF65DDB5)
     val soft = Color(0xFF9BA6A2)
     val panel = Color(0xFF171F1D)
@@ -154,7 +159,27 @@ internal fun PersonalInsights(
                 remaining <= 30L -> "${durationText(remaining)} left before your daily intention."
                 else -> "${durationText(remaining)} remain before your daily intention."
             }, color = if (debt > 0) Color(0xFFFFB45E) else accent, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-            Text("This is an in-app status, not background blocking or an alert service.", color = soft, fontSize = 10.sp)
+            Text("Optional gentle alerts at 80% and 100% of your daily intention. MINDFUL checks when usage data refreshes; it does not continuously monitor in the background.", color = soft, fontSize = 10.sp, lineHeight = 15.sp)
+            Button(onClick = {
+                if (guardianEnabled) {
+                    guardianEnabled = false
+                    prefs.edit().putBoolean("guardian_alerts_enabled", false).apply()
+                } else {
+                    val activity = context as? Activity
+                    if (Build.VERSION.SDK_INT >= 33 &&
+                        context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                        prefs.edit().putBoolean("guardian_alerts_enabled", true).apply()
+                        guardianEnabled = true
+                        activity?.requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 744)
+                    } else {
+                        guardianEnabled = true
+                        prefs.edit().putBoolean("guardian_alerts_enabled", true).apply()
+                    }
+                }
+            }, colors = ButtonDefaults.buttonColors(containerColor = if (guardianEnabled) Color(0xFF33423C) else accent, contentColor = if (guardianEnabled) Color.White else Color(0xFF062018))) {
+                Text(if (guardianEnabled) "Turn off gentle alerts" else "Enable gentle alerts")
+            }
+            Text(if (guardianEnabled) "Alerts enabled · You can turn them off here." else "Alerts are off until you enable them.", color = soft, fontSize = 10.sp)
         }
 
         InsightPanel(panel, accent) {
