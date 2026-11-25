@@ -40,6 +40,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -363,50 +364,27 @@ class MainActivity : ComponentActivity() {
     private fun collectDailyTotals(manager: UsageStatsManager, start: Long, end: Long): Map<String, Long> {
         val formatter = SimpleDateFormat("yyyyMMdd", Locale.US)
         val totals = linkedMapOf<String, Long>()
-        val dayCursor = Calendar.getInstance().apply {
+        val cursor = Calendar.getInstance().apply {
             timeInMillis = start
             set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0)
             set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
         }
-        while (dayCursor.timeInMillis < end) {
-            totals[formatter.format(Date(dayCursor.timeInMillis))] = 0L
-            dayCursor.add(Calendar.DAY_OF_YEAR, 1)
+        while (cursor.timeInMillis < end) {
+            totals[formatter.format(Date(cursor.timeInMillis))] = 0L
+            cursor.add(Calendar.DAY_OF_YEAR, 1)
         }
-        val activeSince = mutableMapOf<String, Long>()
-        fun addInterval(from: Long, to: Long) {
-            var cursor = from.coerceAtLeast(start)
-            val finish = to.coerceAtMost(end)
-            while (cursor < finish) {
-                val day = Calendar.getInstance().apply { timeInMillis = cursor }
-                val nextDay = (day.clone() as Calendar).apply {
-                    add(Calendar.DAY_OF_YEAR, 1)
-                    set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0)
-                    set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
-                }.timeInMillis
-                val sliceEnd = minOf(finish, nextDay)
-                val key = formatter.format(Date(cursor))
-                if (totals.containsKey(key)) totals[key] = (totals[key] ?: 0L) + (sliceEnd - cursor)
-                cursor = sliceEnd
+        // INTERVAL_DAILY gives Android's per-app daily buckets and retains
+        // more history than the short-lived raw UsageEvents stream.
+        val dailyStats = manager.queryUsageStats(UsageStatsManager.INTERVAL_DAILY, start, end)
+        dailyStats.forEach { stat ->
+            val firstUse = stat.firstTimeStamp
+            if (firstUse > 0L) {
+                val key = formatter.format(Date(firstUse))
+                if (totals.containsKey(key)) {
+                    totals[key] = (totals[key] ?: 0L) + stat.totalTimeInForeground
+                }
             }
         }
-        val events = manager.queryEvents(start, end)
-        val event = android.app.usage.UsageEvents.Event()
-        while (events.hasNextEvent()) {
-            events.getNextEvent(event)
-            val pkg = event.packageName ?: continue
-            if (pkg == packageName) continue
-            val foreground = event.eventType == android.app.usage.UsageEvents.Event.ACTIVITY_RESUMED ||
-                event.eventType == android.app.usage.UsageEvents.Event.MOVE_TO_FOREGROUND
-            val background = event.eventType == android.app.usage.UsageEvents.Event.ACTIVITY_PAUSED ||
-                event.eventType == android.app.usage.UsageEvents.Event.MOVE_TO_BACKGROUND
-            if (foreground && !activeSince.containsKey(pkg)) {
-                activeSince[pkg] = event.timeStamp
-            } else if (background) {
-                val from = activeSince.remove(pkg)
-                if (from != null) addInterval(from, event.timeStamp)
-            }
-        }
-        activeSince.values.forEach { addInterval(it, end) }
         return totals
     }
 
@@ -988,7 +966,7 @@ private fun InsightsScreen(
                                 }
                                 Text(if (app.opens == 1) "Opened once" else if (app.opens > 1) "Opened ${app.opens} times" else "Open count unavailable", color=soft, fontSize=9.sp)
                             }
-                            Text(formatDuration(app.minutes), color=Color.White, fontSize=13.sp, fontWeight=FontWeight.Bold, tabularNums=true)
+                            Text(formatDuration(app.minutes), color=Color.White, fontSize=13.sp, fontWeight=FontWeight.Bold)
                         }
                         if (index != appUsage.take(10).lastIndex) Box(Modifier.fillMaxWidth().padding(start=53.dp).height(1.dp).background(Color(0xFF2A3531)))
                     }
