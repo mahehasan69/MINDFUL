@@ -434,13 +434,13 @@ class MainActivity : ComponentActivity() {
         val monthly = monthMap.map { (day, millis) -> DayUsage(day, millis / 60_000L) }
 
         val hourTotals = LongArray(24)
-        val todayEvents = manager.queryEvents(todayStart, now)
+        val todayEvents = manager.queryEvents((todayStart - 86_400_000L).coerceAtLeast(0L), now)
         val todayEvent = android.app.usage.UsageEvents.Event()
         var currentPackage: String? = null
         var currentStart = 0L
         fun addHourly(from: Long, to: Long) {
             if (currentPackage == null || currentPackage !in trackedPackages) return
-            var cursor = from
+            var cursor = maxOf(from, todayStart)
             while (cursor < to) {
                 val cal = Calendar.getInstance().apply { timeInMillis = cursor }
                 val nextHour = (cal.clone() as Calendar).apply {
