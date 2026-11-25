@@ -227,6 +227,10 @@ class MainActivity : ComponentActivity() {
             silentGuardianEnabled = false
             return
         }
+        if (!hasUsageAccess) {
+            startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
+            return
+        }
         if (!silentGuardianPermissionGranted) {
             if (android.os.Build.VERSION.SDK_INT >= 33) {
                 requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), REQUEST_NOTIFICATIONS)
@@ -537,6 +541,7 @@ private fun MindfulApp(
     onEnableFocusBlocking: () -> Unit,
     onStartFocus: (Int) -> Unit,
     onStopFocus: () -> Unit,
+    hasUsageAccess: Boolean,
     silentGuardianEnabled: Boolean,
     silentGuardianPermissionGranted: Boolean,
     onToggleSilentGuardian: () -> Unit
@@ -555,7 +560,7 @@ private fun MindfulApp(
                 when (tab) {
                     "Today" -> HomeScreen(hasUsageAccess, trackedMinutes, goalMinutes, onEnableAccess, onRefresh, onGoalChange, overlayAllowed, overlayEnabled, adultProtectionActive, onEnableAdultProtection, onEnableOverlay, onDisableOverlay)
                     "Digital Monitor" -> InsightsScreen(hasUsageAccess, trackedMinutes, appUsage, weeklyUsage, monthlyUsage, hourlyUsage, goalMinutes, onEnableAccess)
-                    "Focus" -> FocusScreen(goalMinutes, onGoalChange, focusEndTime, focusBlockingReady, onEnableFocusBlocking, onStartFocus, onStopFocus, silentGuardianEnabled, silentGuardianPermissionGranted, onToggleSilentGuardian)
+                    "Focus" -> FocusScreen(goalMinutes, onGoalChange, focusEndTime, focusBlockingReady, onEnableFocusBlocking, onStartFocus, onStopFocus, hasUsageAccess, silentGuardianEnabled, silentGuardianPermissionGranted, onToggleSilentGuardian)
                     else -> AccountScreen(hasUsageAccess, onEnableAccess, onRefresh)
                 }
             }
@@ -903,6 +908,7 @@ private fun FocusScreen(
             Text(
                 when {
                     silentGuardianEnabled && silentGuardianPermissionGranted -> "On · Checks approximately every 15 minutes. Android may delay background checks."
+                    !hasUsageAccess -> "Connect usage access first so MINDFUL can calculate your screen time and trigger alerts."
                     !silentGuardianPermissionGranted -> "Notification permission is off. Allow alerts to receive gentle reminders."
                     else -> "Get one reminder near 80% of your daily goal and another when you reach it. This does not block apps."
                 },
