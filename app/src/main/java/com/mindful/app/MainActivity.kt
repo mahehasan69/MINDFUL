@@ -56,6 +56,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.LaunchedEffect
@@ -147,6 +148,9 @@ class MainActivity : ComponentActivity() {
     private var overlayAllowed by mutableStateOf(false)
     private var overlayEnabled by mutableStateOf(false)
     private var adultProtectionActive by mutableStateOf(false)
+    private var customBlockedDomains by mutableStateOf<Set<String>>(emptySet())
+    private var siteInput by mutableStateOf("")
+    private var siteInputError by mutableStateOf<String?>(null)
     private var focusEndTime by mutableStateOf(0L)
     private var focusBlockingReady by mutableStateOf(false)
     @Volatile private var usageRefreshInFlight = false
@@ -158,6 +162,8 @@ class MainActivity : ComponentActivity() {
         refreshUsage()
         refreshOverlayState()
         refreshAdultProtectionState()
+        customBlockedDomains = getSharedPreferences("mindful_protection", MODE_PRIVATE)
+            .getStringSet(AdultContentVpnService.PREF_CUSTOM_DOMAINS, emptySet()).orEmpty().toSet()
         refreshFocusState()
         refreshFocusBlockingState()
         goalMinutes = getSharedPreferences(SilentGuardianWorker.PREFS, MODE_PRIVATE)
@@ -188,6 +194,12 @@ class MainActivity : ComponentActivity() {
                         overlayEnabled = overlayEnabled,
                         adultProtectionActive = adultProtectionActive,
                         onEnableAdultProtection = { requestAdultProtection() },
+                        customBlockedDomains = customBlockedDomains,
+                        siteInput = siteInput,
+                        siteInputError = siteInputError,
+                        onSiteInputChange = { siteInput = it; siteInputError = null },
+                        onAddBlockedSite = { addBlockedSite() },
+                        onRemoveBlockedSite = { removeBlockedSite(it) },
                         onEnableOverlay = { enableOverlay() },
                         onDisableOverlay = { disableOverlay() },
                         focusEndTime = focusEndTime,
@@ -324,6 +336,42 @@ class MainActivity : ComponentActivity() {
         adultProtectionActive = AdultContentVpnService.active
     }
 
+    private fun addBlockedSite() {
+        val raw = siteInput.trim()
+        val candidate = if (raw.contains("://")) raw else "https://$raw"
+        val host = runCatching { Uri.parse(candidate).host?.lowercase(Locale.ROOT)?.removePrefix("www.") }.getOrNull()
+        val valid = host != null && host.length <= 253 && host.contains('.') &&
+            host.split('.').all { label ->
+                label.isNotEmpty() && label.length <= 63 &&
+                    label.matches(Regex("[a-z0-9](?:[a-z0-9-]*[a-z0-9])?"))
+            }
+        if (!valid || host == null) {
+            siteInputError = "Enter a valid domain, like example.com"
+            return
+        }
+        val updated = customBlockedDomains + host
+        customBlockedDomains = updated
+        getSharedPreferences("mindful_protection", MODE_PRIVATE).edit()
+            .putStringSet(AdultContentVpnService.PREF_CUSTOM_DOMAINS, updated).apply()
+        siteInput = ""
+        siteInputError = null
+        if (VpnService.prepare(this) == null) {
+            startAdultProtectionService(AdultContentVpnService.ACTION_REFRESH_BLOCKLIST)
+        } else {
+            requestAdultProtection()
+        }
+    }
+
+    private fun removeBlockedSite(domain: String) {
+        val updated = customBlockedDomains - domain
+        customBlockedDomains = updated
+        getSharedPreferences("mindful_protection", MODE_PRIVATE).edit()
+            .putStringSet(AdultContentVpnService.PREF_CUSTOM_DOMAINS, updated).apply()
+        if (AdultContentVpnService.active) {
+            startAdultProtectionService(AdultContentVpnService.ACTION_REFRESH_BLOCKLIST)
+        }
+    }
+
     private fun requestAdultProtection() {
         val prepareIntent = VpnService.prepare(this)
         if (prepareIntent != null) {
@@ -334,10 +382,13 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun startAdultProtectionService() {
-        val intent = Intent(this, AdultContentVpnService::class.java)
+    private fun startAdultProtectionService(action: String? = null) {
+        val intent = Intent(this, AdultContentVpnService::class.java).apply { this.action = action }
         if (android.os.Build.VERSION.SDK_INT >= 26) startForegroundService(intent) else startService(intent)
-        adultProtectionActive = true
+        lifecycleScope.launch {
+            delay(350)
+            refreshAdultProtectionState()
+        }
     }
 
     @Deprecated("Deprecated in Android API; retained for VPN consent result")
@@ -568,6 +619,12 @@ private fun MindfulApp(
     overlayEnabled: Boolean,
     adultProtectionActive: Boolean,
     onEnableAdultProtection: () -> Unit,
+    customBlockedDomains: Set<String>,
+    siteInput: String,
+    siteInputError: String?,
+    onSiteInputChange: (String) -> Unit,
+    onAddBlockedSite: () -> Unit,
+    onRemoveBlockedSite: (String) -> Unit,
     onEnableOverlay: () -> Unit,
     onDisableOverlay: () -> Unit,
     focusEndTime: Long,
@@ -575,7 +632,6 @@ private fun MindfulApp(
     onEnableFocusBlocking: () -> Unit,
     onStartFocus: (Int) -> Unit,
     onStopFocus: () -> Unit,
-    hasUsageAccess: Boolean,
     silentGuardianEnabled: Boolean,
     silentGuardianPermissionGranted: Boolean,
     onToggleSilentGuardian: () -> Unit
@@ -592,7 +648,7 @@ private fun MindfulApp(
                 label = "mindful_screen_transition"
             ) { tab ->
                 when (tab) {
-                    "Today" -> HomeScreen(hasUsageAccess, trackedMinutes, goalMinutes, onEnableAccess, onRefresh, onGoalChange, overlayAllowed, overlayEnabled, adultProtectionActive, onEnableAdultProtection, onEnableOverlay, onDisableOverlay)
+                    "Today" -> HomeScreen(hasUsageAccess, trackedMinutes, goalMinutes, onEnableAccess, onRefresh, onGoalChange, overlayAllowed, overlayEnabled, adultProtectionActive, onEnableAdultProtection, customBlockedDomains, siteInput, siteInputError, onSiteInputChange, onAddBlockedSite, onRemoveBlockedSite, onEnableOverlay, onDisableOverlay)
                     "Digital Monitor" -> InsightsScreen(hasUsageAccess, trackedMinutes, appUsage, weeklyUsage, monthlyUsage, hourlyUsage, goalMinutes, onEnableAccess)
                     "Focus" -> FocusScreen(goalMinutes, onGoalChange, focusEndTime, focusBlockingReady, onEnableFocusBlocking, onStartFocus, onStopFocus, hasUsageAccess, silentGuardianEnabled, silentGuardianPermissionGranted, onToggleSilentGuardian)
                     else -> AccountScreen(hasUsageAccess, onEnableAccess, onRefresh)
@@ -615,6 +671,12 @@ private fun HomeScreen(
     overlayEnabled: Boolean,
     adultProtectionActive: Boolean,
     onEnableAdultProtection: () -> Unit,
+    customBlockedDomains: Set<String>,
+    siteInput: String,
+    siteInputError: String?,
+    onSiteInputChange: (String) -> Unit,
+    onAddBlockedSite: () -> Unit,
+    onRemoveBlockedSite: (String) -> Unit,
     onEnableOverlay: () -> Unit,
     onDisableOverlay: () -> Unit
 ) {
@@ -709,6 +771,15 @@ private fun HomeScreen(
             }
             Text("DNS filtering covers known domains; it cannot guarantee removal of explicit posts inside every social-media feed.", color = Color(0xFF9BB9AA), fontSize = 10.sp, lineHeight = 15.sp)
         }
+        SiteBlocklistCard(
+            domains = customBlockedDomains,
+            input = siteInput,
+            inputError = siteInputError,
+            protectionActive = adultProtectionActive,
+            onInputChange = onSiteInputChange,
+            onAdd = onAddBlockedSite,
+            onRemove = onRemoveBlockedSite
+        )
         Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(23.dp)).background(Color(0xFF102820)).border(1.dp, Color(0xFF38383A), RoundedCornerShape(23.dp)).padding(17.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("FLOATING MINDFUL ASSISTANT", color = Mint, fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp)
             Text("See your screen-time counter while using other apps.", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
@@ -1000,6 +1071,63 @@ private fun FocusScreen(
         }
         Text("A small promise to yourself", color = Ink, fontSize = 16.sp, fontWeight = FontWeight.Bold)
         Text("Put your phone aside when you can. Your session timer continues if you leave MINDFUL or lock your screen.", color = Muted, fontSize = 12.sp, lineHeight = 18.sp)
+    }
+}
+
+
+@androidx.compose.runtime.Composable
+private fun SiteBlocklistCard(
+    domains: Set<String>,
+    input: String,
+    inputError: String?,
+    protectionActive: Boolean,
+    onInputChange: (String) -> Unit,
+    onAdd: () -> Unit,
+    onRemove: (String) -> Unit
+) {
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(23.dp))
+            .background(Color(0xFF171719))
+            .border(1.dp, Color(0xFF38383A), RoundedCornerShape(23.dp))
+            .padding(17.dp),
+        verticalArrangement = Arrangement.spacedBy(11.dp)
+    ) {
+        Text("YOUR BLOCKLIST", color = Mint, fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp)
+        Text("Add any distracting website", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+        Text("Add a domain once. MINDFUL will block that domain and its subdomains alongside the built-in adult filter.", color = Color(0xFF9BB9AA), fontSize = 11.sp, lineHeight = 16.sp)
+        OutlinedTextField(
+            value = input,
+            onValueChange = onInputChange,
+            modifier = Modifier.fillMaxWidth(),
+            singleLine = true,
+            placeholder = { Text("example.com", color = Color(0xFF77777D)) },
+            label = { Text("Website domain") }
+        )
+        if (inputError != null) Text(inputError, color = Color(0xFFFF6B6B), fontSize = 11.sp)
+        Button(
+            onClick = onAdd,
+            enabled = input.isNotBlank(),
+            modifier = Modifier.fillMaxWidth(),
+            colors = ButtonDefaults.buttonColors(containerColor = Mint, contentColor = Color(0xFF061712))
+        ) { Text("Add to blocklist", fontWeight = FontWeight.Bold) }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+            Box(Modifier.size(7.dp).clip(CircleShape).background(if (protectionActive) Mint else Color(0xFFFFB547)))
+            Text(if (protectionActive) "Filtering service is running" else "VPN protection needs to be enabled",
+                color = if (protectionActive) Mint else Color(0xFFFFB547), fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+        }
+        if (domains.isEmpty()) Text("Your custom blocklist is empty.", color = Color(0xFF98989D), fontSize = 11.sp)
+        else domains.sorted().forEach { domain ->
+            Row(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(13.dp)).background(Color(0xFF242428))
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(domain, color = Color.White, fontSize = 12.sp, modifier = Modifier.weight(1f))
+                Text("Remove", color = Color(0xFFFF7777), fontSize = 11.sp, fontWeight = FontWeight.Bold,
+                    modifier = Modifier.clickable { onRemove(domain) }.padding(start = 12.dp, vertical = 5.dp))
+            }
+        }
     }
 }
 
