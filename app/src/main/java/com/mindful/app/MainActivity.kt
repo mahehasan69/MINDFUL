@@ -207,6 +207,7 @@ class MainActivity : ComponentActivity() {
                         onEnableFocusBlocking = { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) },
                         onStartFocus = { startFocusSession(it) },
                         onStopFocus = { stopFocusSession() },
+                        hasUsageAccess = hasUsageAccess,
                         silentGuardianEnabled = silentGuardianEnabled,
                         silentGuardianPermissionGranted = silentGuardianPermissionGranted,
                         onToggleSilentGuardian = { toggleSilentGuardian() }
