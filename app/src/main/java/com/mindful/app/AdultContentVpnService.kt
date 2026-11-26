@@ -36,8 +36,16 @@ class AdultContentVpnService : VpnService() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_REFRESH_BLOCKLIST) reloadCustomDomains()
         if (!running.get()) establishTunnel()
         return START_STICKY
+    }
+
+    private fun reloadCustomDomains() {
+        val custom = getSharedPreferences(PREFS, MODE_PRIVATE)
+            .getStringSet(PREF_CUSTOM_DOMAINS, emptySet()).orEmpty()
+        blockedDomains = starterDomains + downloadedDomains + custom
+        Log.i(TAG, "Custom blocklist refreshed; ${custom.size} user domains active")
     }
 
     private fun startAsForeground() {
@@ -182,6 +190,8 @@ class AdultContentVpnService : VpnService() {
         return labels.joinToString(".")
     }
 
+    @Volatile private var downloadedDomains: Set<String> = emptySet()
+
     private fun refreshBlocklist() {
         try {
             val connection = URL(BLOCKLIST_URL).openConnection()
@@ -210,8 +220,11 @@ class AdultContentVpnService : VpnService() {
                         !line.endsWith(".local")) line else null
                 }.toSet()
             }
-            if (downloaded.isNotEmpty()) blockedDomains = starterDomains + downloaded
-            Log.i(TAG, "Loaded ${downloaded.size} downloaded adult domains; ${blockedDomains.size} total including starter domains")
+            downloadedDomains = downloaded
+            val custom = getSharedPreferences(PREFS, MODE_PRIVATE)
+                .getStringSet(PREF_CUSTOM_DOMAINS, emptySet()).orEmpty()
+            blockedDomains = starterDomains + downloaded + custom
+            Log.i(TAG, "Loaded ${downloaded.size} downloaded adult domains and ${custom.size} custom domains; ${blockedDomains.size} total")
         } catch (e: Exception) {
             Log.w(TAG, "Using bundled starter blocklist; update failed", e)
         }
@@ -256,6 +269,8 @@ class AdultContentVpnService : VpnService() {
         const val ACTION_START = "com.mindful.app.action.START_ADULT_PROTECTION"
         const val ACTION_STOP = "com.mindful.app.action.STOP_ADULT_PROTECTION"
         const val VPN_ADDRESS = "10.111.222.1"
+        const val PREFS = "mindful_protection"
+        const val PREF_CUSTOM_DOMAINS = "custom_blocked_domains"
         private const val TUN_ADDRESS = "10.111.222.2"
         private const val UPSTREAM_DNS = "1.1.1.1"
         private const val BLOCKLIST_URL = "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/domains/porn.txt"
