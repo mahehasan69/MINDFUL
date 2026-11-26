@@ -634,6 +634,7 @@ private fun MindfulApp(
     onEnableFocusBlocking: () -> Unit,
     onStartFocus: (Int) -> Unit,
     onStopFocus: () -> Unit,
+    hasUsageAccess: Boolean,
     silentGuardianEnabled: Boolean,
     silentGuardianPermissionGranted: Boolean,
     onToggleSilentGuardian: () -> Unit
@@ -1127,7 +1128,7 @@ private fun SiteBlocklistCard(
             ) {
                 Text(domain, color = Color.White, fontSize = 12.sp, modifier = Modifier.weight(1f))
                 Text("Remove", color = Color(0xFFFF7777), fontSize = 11.sp, fontWeight = FontWeight.Bold,
-                    modifier = Modifier.clickable { onRemove(domain) }.padding(start = 12.dp, vertical = 5.dp))
+                    modifier = Modifier.clickable { onRemove(domain) }.padding(start = 12.dp, top = 5.dp, bottom = 5.dp))
             }
         }
     }
