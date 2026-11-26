@@ -1,9 +1,10 @@
 package com.mindful.app
 
 import android.Manifest
-import android.app.Activity
 import android.content.pm.PackageManager
 import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
@@ -68,6 +69,12 @@ internal fun PersonalInsights(
     }
     var reduction by remember { mutableFloatStateOf(30f) }
     var guardianEnabled by remember { mutableStateOf(prefs.getBoolean("guardian_alerts_enabled", false)) }
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        guardianEnabled = granted
+        prefs.edit().putBoolean("guardian_alerts_enabled", granted).apply()
+    }
     val accent = Color(0xFF65DDB5)
     val soft = Color(0xFF9BA6A2)
     val panel = Color(0xFF171F1D)
@@ -165,10 +172,9 @@ internal fun PersonalInsights(
                     guardianEnabled = false
                     prefs.edit().putBoolean("guardian_alerts_enabled", false).apply()
                 } else {
-                    val activity = context as? Activity
                     if (Build.VERSION.SDK_INT >= 33 &&
                         context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
-                        activity?.requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 744)
+                        notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                     } else {
                         guardianEnabled = true
                         prefs.edit().putBoolean("guardian_alerts_enabled", true).apply()
