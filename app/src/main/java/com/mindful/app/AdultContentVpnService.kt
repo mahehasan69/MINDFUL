@@ -269,6 +269,7 @@ class AdultContentVpnService : VpnService() {
     companion object {
         const val ACTION_START = "com.mindful.app.action.START_ADULT_PROTECTION"
         const val ACTION_STOP = "com.mindful.app.action.STOP_ADULT_PROTECTION"
+        const val ACTION_REFRESH_BLOCKLIST = "com.mindful.app.action.REFRESH_BLOCKLIST"
         const val VPN_ADDRESS = "10.111.222.1"
         const val PREFS = "mindful_protection"
         const val PREF_CUSTOM_DOMAINS = "custom_blocked_domains"
