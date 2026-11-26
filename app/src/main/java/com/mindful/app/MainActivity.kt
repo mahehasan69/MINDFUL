@@ -635,7 +635,6 @@ private fun MindfulApp(
     onEnableFocusBlocking: () -> Unit,
     onStartFocus: (Int) -> Unit,
     onStopFocus: () -> Unit,
-    hasUsageAccess: Boolean,
     silentGuardianEnabled: Boolean,
     silentGuardianPermissionGranted: Boolean,
     onToggleSilentGuardian: () -> Unit
@@ -983,6 +982,7 @@ private fun FocusScreen(
     onEnableFocusBlocking: () -> Unit,
     onStartFocus: (Int) -> Unit,
     onStopFocus: () -> Unit,
+    hasUsageAccess: Boolean,
     silentGuardianEnabled: Boolean,
     silentGuardianPermissionGranted: Boolean,
     onToggleSilentGuardian: () -> Unit
