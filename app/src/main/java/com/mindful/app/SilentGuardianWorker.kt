@@ -128,7 +128,6 @@ class SilentGuardianWorker(
                 .setStyle(Notification.BigTextStyle().bigText(message))
                 .setContentIntent(openApp)
                 .setAutoCancel(true)
-                .setSilent(true)
                 .setOnlyAlertOnce(true)
                 .build()
         )
