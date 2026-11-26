@@ -32,6 +32,7 @@ class AdultContentVpnService : VpnService() {
     override fun onCreate() {
         super.onCreate()
         startAsForeground()
+        reloadCustomDomains()
         executor.execute { refreshBlocklist() }
     }
 
@@ -271,6 +272,7 @@ class AdultContentVpnService : VpnService() {
         const val VPN_ADDRESS = "10.111.222.1"
         const val PREFS = "mindful_protection"
         const val PREF_CUSTOM_DOMAINS = "custom_blocked_domains"
+        const val PREF_PROTECTION_ENABLED = "protection_enabled"
         private const val TUN_ADDRESS = "10.111.222.2"
         private const val UPSTREAM_DNS = "1.1.1.1"
         private const val BLOCKLIST_URL = "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/domains/porn.txt"
