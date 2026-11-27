@@ -13,50 +13,70 @@ import android.os.IBinder
 import android.util.Log
 
 /**
- * Independent foreground monitor. Unlike the VPN service, this service is not
- * itself a VpnService and can remain alive while another app owns Android's VPN.
+ * Long-lived foreground observer started from the user's protection toggle.
+ * It must exist before Android revokes MINDFUL's VPN, so recovery does not
+ * depend on starting a service from VpnService.onRevoke().
  */
 class VpnHandoverMonitorService : Service() {
     private var callback: ConnectivityManager.NetworkCallback? = null
-    private var reconnectRequested = false
+    @Volatile private var hasObservedVpn = false
+    @Volatile private var reconnectRequested = false
 
     override fun onCreate() {
         super.onCreate()
-        startForeground(NOTIFICATION_ID, notification("Waiting for the other VPN to disconnect."))
+        startForeground(NOTIFICATION_ID, notification("Automatic recovery is ready."))
         val manager = getSystemService(ConnectivityManager::class.java) ?: run {
             stopSelf()
             return
         }
         val networkCallback = object : ConnectivityManager.NetworkCallback() {
-            override fun onAvailable(network: Network) {
-                checkNetwork(manager)
-            }
-
+            override fun onAvailable(network: Network) = inspectDefaultNetwork(manager)
             override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
-                if (!capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) {
-                    reconnectIfProtectionStillEnabled()
+                if (network != manager.activeNetwork) return
+                if (capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) {
+                    hasObservedVpn = true
+                    reconnectRequested = false
+                    updateNotification("VPN detected · monitoring for its disconnect.")
+                } else if (hasObservedVpn) {
+                    requestVpnRecovery()
                 }
             }
+            override fun onLost(network: Network) = inspectDefaultNetwork(manager)
         }
         callback = networkCallback
         try {
             manager.registerDefaultNetworkCallback(networkCallback)
-            // Handle the case where the competing VPN disconnected before registration.
-            checkNetwork(manager)
+            inspectDefaultNetwork(manager)
         } catch (e: Exception) {
-            Log.e(TAG, "Unable to monitor default network for VPN handover", e)
+            Log.e(TAG, "Unable to register VPN handover observer", e)
             stopSelf()
         }
     }
 
-    private fun checkNetwork(manager: ConnectivityManager) {
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        val enabled = getSharedPreferences(AdultContentVpnService.PREFS, MODE_PRIVATE)
+            .getBoolean(AdultContentVpnService.PREF_PROTECTION_ENABLED, false)
+        if (!enabled) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        return START_STICKY
+    }
+
+    private fun inspectDefaultNetwork(manager: ConnectivityManager) {
         val network = manager.activeNetwork ?: return
-        val caps = manager.getNetworkCapabilities(network) ?: return
-        if (!caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) reconnectIfProtectionStillEnabled()
+        val capabilities = manager.getNetworkCapabilities(network) ?: return
+        if (capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) {
+            hasObservedVpn = true
+            reconnectRequested = false
+            updateNotification("VPN detected · monitoring for its disconnect.")
+        } else if (hasObservedVpn) {
+            requestVpnRecovery()
+        }
     }
 
     @Synchronized
-    private fun reconnectIfProtectionStillEnabled() {
+    private fun requestVpnRecovery() {
         if (reconnectRequested) return
         val prefs = getSharedPreferences(AdultContentVpnService.PREFS, MODE_PRIVATE)
         if (!prefs.getBoolean(AdultContentVpnService.PREF_PROTECTION_ENABLED, false)) {
@@ -64,16 +84,16 @@ class VpnHandoverMonitorService : Service() {
             return
         }
         reconnectRequested = true
+        updateNotification("Other VPN disconnected · restoring MINDFUL protection.")
         try {
             val intent = Intent(this, AdultContentVpnService::class.java).apply {
                 action = AdultContentVpnService.ACTION_START
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(intent) else startService(intent)
-            Log.i(TAG, "Requested MINDFUL VPN restoration after competing VPN disconnected")
-            stopSelf()
+            Log.i(TAG, "Requested VPN recovery after default network left VPN transport")
         } catch (e: Exception) {
             reconnectRequested = false
-            Log.e(TAG, "Unable to request MINDFUL VPN restoration", e)
+            Log.e(TAG, "Unable to start MINDFUL VPN recovery", e)
         }
     }
 
@@ -81,7 +101,7 @@ class VpnHandoverMonitorService : Service() {
         val manager = getSystemService(NotificationManager::class.java)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             manager.createNotificationChannel(
-                NotificationChannel(CHANNEL_ID, "MINDFUL VPN handover", NotificationManager.IMPORTANCE_LOW)
+                NotificationChannel(CHANNEL_ID, "MINDFUL VPN recovery", NotificationManager.IMPORTANCE_LOW)
             )
         }
         val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) Notification.Builder(this, CHANNEL_ID)
@@ -91,6 +111,10 @@ class VpnHandoverMonitorService : Service() {
             .setContentText(message)
             .setOngoing(true)
             .build()
+    }
+
+    private fun updateNotification(message: String) {
+        getSystemService(NotificationManager::class.java)?.notify(NOTIFICATION_ID, notification(message))
     }
 
     override fun onDestroy() {
