@@ -40,6 +40,14 @@
             </intent-filter>
         </receiver>
         <service
+            android:name=".VpnHandoverMonitorService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="User-enabled monitor that resumes MINDFUL DNS protection after another VPN disconnects" />
+        </service>
+        <service
             android:name=".AdultContentVpnService"
             android:permission="android.permission.BIND_VPN_SERVICE"
             android:exported="true"
