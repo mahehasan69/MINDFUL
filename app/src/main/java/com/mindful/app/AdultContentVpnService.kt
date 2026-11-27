@@ -6,9 +6,6 @@ import android.app.NotificationManager
 import android.app.Service
 import android.content.Intent
 import android.net.VpnService
-import android.net.ConnectivityManager
-import android.net.Network
-import android.net.NetworkCapabilities
 import android.os.Build
 import android.os.ParcelFileDescriptor
 import android.util.Log
@@ -30,8 +27,6 @@ class AdultContentVpnService : VpnService() {
     private var tunnel: ParcelFileDescriptor? = null
     private val running = AtomicBoolean(false)
     private val executor = Executors.newCachedThreadPool()
-    @Volatile private var networkCallback: ConnectivityManager.NetworkCallback? = null
-    private val reconnecting = AtomicBoolean(false)
     @Volatile private var blockedDomains: Set<String> = starterDomains
 
     override fun onCreate() {
@@ -76,7 +71,7 @@ class AdultContentVpnService : VpnService() {
                 active = false
                 running.set(false)
                 Log.i(TAG, "VPN is currently owned by another app; waiting for the default network to become available")
-                registerNetworkMonitor()
+                startHandoverMonitor()
                 updateNotification("Waiting for another VPN to disconnect.")
                 return
             }
@@ -84,53 +79,26 @@ class AdultContentVpnService : VpnService() {
             val fd = established.fileDescriptor
             running.set(true)
             active = true
-            unregisterNetworkMonitor()
-            updateNotification("Adult-domain DNS filtering is running.")
+                updateNotification("Adult-domain DNS filtering is running.")
             executor.execute { packetLoop(fd) }
         } catch (e: Exception) {
             active = false
             running.set(false)
             Log.e(TAG, "Unable to establish DNS filter VPN; waiting for another VPN to disconnect", e)
-            registerNetworkMonitor()
+            startHandoverMonitor()
             updateNotification("Protection paused · waiting to reconnect.")
         } finally {
             reconnecting.set(false)
         }
     }
 
-    /** Keep a lightweight monitor after Android revokes this VPN for another app. */
-    private fun registerNetworkMonitor() {
-        if (networkCallback != null) return
-        val manager = getSystemService(ConnectivityManager::class.java) ?: return
-        val callback = object : ConnectivityManager.NetworkCallback() {
-            override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
-                if (!capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN) &&
-                    reconnecting.compareAndSet(false, true)) {
-                    executor.execute {
-                        try { Thread.sleep(900) } catch (_: InterruptedException) {
-                            reconnecting.set(false)
-                            return@execute
-                        }
-                        establishTunnel()
-                    }
-                }
-            }
-        }
+    private fun startHandoverMonitor() {
         try {
-            manager.registerDefaultNetworkCallback(callback)
-            networkCallback = callback
+            val intent = Intent(this, VpnHandoverMonitorService::class.java)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(intent) else startService(intent)
         } catch (e: Exception) {
-            Log.w(TAG, "Could not monitor VPN handover", e)
+            Log.e(TAG, "Could not start independent VPN handover monitor", e)
         }
-    }
-
-    private fun unregisterNetworkMonitor() {
-        val callback = networkCallback ?: return
-        try {
-            getSystemService(ConnectivityManager::class.java)?.unregisterNetworkCallback(callback)
-        } catch (_: Exception) {
-        }
-        networkCallback = null
     }
 
     private fun updateNotification(message: String) {
@@ -328,7 +296,7 @@ class AdultContentVpnService : VpnService() {
         try { tunnel?.close() } catch (_: Exception) {}
         tunnel = null
         updateNotification("Protection paused · another VPN is active.")
-        registerNetworkMonitor()
+        startHandoverMonitor()
         super.onRevoke()
     }
 
