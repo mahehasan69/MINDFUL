@@ -88,7 +88,6 @@ class AdultContentVpnService : VpnService() {
             startHandoverMonitor()
             updateNotification("Protection paused · waiting to reconnect.")
         } finally {
-            reconnecting.set(false)
         }
     }
 
@@ -282,7 +281,6 @@ class AdultContentVpnService : VpnService() {
     override fun onDestroy() {
         running.set(false)
         active = false
-        unregisterNetworkMonitor()
         try { tunnel?.close() } catch (_: Exception) {}
         tunnel = null
         executor.shutdownNow()
