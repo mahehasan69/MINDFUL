@@ -16,8 +16,14 @@ class ProtectionBootReceiver : BroadcastReceiver() {
             Log.i("MindfulProtectionBoot", "VPN approval is no longer available; protection was not started")
             return
         }
-        val serviceIntent = Intent(context, AdultContentVpnService::class.java)
         try {
+            val monitorIntent = Intent(context, VpnHandoverMonitorService::class.java)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) context.startForegroundService(monitorIntent)
+            else context.startService(monitorIntent)
+
+            val serviceIntent = Intent(context, AdultContentVpnService::class.java).apply {
+                action = AdultContentVpnService.ACTION_START
+            }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) context.startForegroundService(serviceIntent)
             else context.startService(serviceIntent)
         } catch (error: Exception) {
