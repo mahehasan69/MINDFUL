@@ -774,13 +774,11 @@ private fun HomeScreen(
             Text("DNS filtering covers known domains; it cannot guarantee removal of explicit posts inside every social-media feed.", color = Color(0xFF9BB9AA), fontSize = 10.sp, lineHeight = 15.sp)
         }
         SiteBlocklistCard(
-            domains = customBlockedDomains,
             input = siteInput,
             inputError = siteInputError,
             protectionActive = adultProtectionActive,
             onInputChange = onSiteInputChange,
-            onAdd = onAddBlockedSite,
-            onRemove = onRemoveBlockedSite
+            onAdd = onAddBlockedSite
         )
         Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(23.dp)).background(Color(0xFF102820)).border(1.dp, Color(0xFF38383A), RoundedCornerShape(23.dp)).padding(17.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("FLOATING MINDFUL ASSISTANT", color = Mint, fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp)
@@ -1080,13 +1078,11 @@ private fun FocusScreen(
 
 @androidx.compose.runtime.Composable
 private fun SiteBlocklistCard(
-    domains: Set<String>,
     input: String,
     inputError: String?,
     protectionActive: Boolean,
     onInputChange: (String) -> Unit,
-    onAdd: () -> Unit,
-    onRemove: (String) -> Unit
+    onAdd: () -> Unit
 ) {
     Column(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(23.dp))
@@ -1118,19 +1114,12 @@ private fun SiteBlocklistCard(
             Text(if (protectionActive) "Filtering service is running" else "VPN protection needs to be enabled",
                 color = if (protectionActive) Mint else Color(0xFFFFB547), fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
         }
-        if (domains.isEmpty()) Text("Your custom blocklist is empty.", color = Color(0xFF98989D), fontSize = 11.sp)
-        else domains.sorted().forEach { domain ->
-            Row(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(13.dp)).background(Color(0xFF242428))
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text(domain, color = Color.White, fontSize = 12.sp, modifier = Modifier.weight(1f))
-                Text("Remove", color = Color(0xFFFF7777), fontSize = 11.sp, fontWeight = FontWeight.Bold,
-                    modifier = Modifier.clickable { onRemove(domain) }.padding(start = 12.dp, top = 5.dp, bottom = 5.dp))
-            }
-        }
+        Text(
+            "Your custom blocked domains are saved privately. MINDFUL keeps filtering them without displaying their names here.",
+            color = Color(0xFF98989D),
+            fontSize = 11.sp,
+            lineHeight = 16.sp
+        )
     }
 }
 
