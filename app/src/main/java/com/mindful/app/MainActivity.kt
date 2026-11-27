@@ -385,6 +385,8 @@ class MainActivity : ComponentActivity() {
     private fun startAdultProtectionService(action: String? = null) {
         getSharedPreferences("mindful_protection", MODE_PRIVATE).edit()
             .putBoolean(AdultContentVpnService.PREF_PROTECTION_ENABLED, true).apply()
+        val monitorIntent = Intent(this, VpnHandoverMonitorService::class.java)
+        if (android.os.Build.VERSION.SDK_INT >= 26) startForegroundService(monitorIntent) else startService(monitorIntent)
         val intent = Intent(this, AdultContentVpnService::class.java).apply { this.action = action }
         if (android.os.Build.VERSION.SDK_INT >= 26) startForegroundService(intent) else startService(intent)
         lifecycleScope.launch {
