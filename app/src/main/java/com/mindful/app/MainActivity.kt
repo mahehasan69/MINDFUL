@@ -741,8 +741,14 @@ private fun HomeScreen(
                 drawLine(Color(0xFFDAFFF1), androidx.compose.ui.geometry.Offset(cx - 25f, cy - 36f), androidx.compose.ui.geometry.Offset(cx - 3f, cy - 55f), strokeWidth = 3f, cap = StrokeCap.Round)
                 drawRoundRect(Color(0xFF020B08), topLeft = androidx.compose.ui.geometry.Offset(cx - 25f, cy + 51f), size = androidx.compose.ui.geometry.Size(50f, 8f), cornerRadius = androidx.compose.ui.geometry.CornerRadius(5f))
             }
-            Text(if (hasUsageAccess) formatDuration(trackedMinutes) else "— : —", color = Color.White, fontSize = 39.sp, fontWeight = FontWeight.Light, letterSpacing = 1.sp)
             Text("TOTAL SCREEN TIME TODAY", color = Color(0xFF98989D), fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.6.sp)
+            Text(if (hasUsageAccess) formatDurationCompact(trackedMinutes) else "—", color = Color.White, fontSize = 39.sp, fontWeight = FontWeight.Light, letterSpacing = 1.sp)
+            Text(
+                if (hasUsageAccess) formatDurationWords(trackedMinutes) else "Connect screen-time access to see your total",
+                color = Color(0xFF98989D),
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Medium
+            )
             if (!hasUsageAccess) {
                 Button(onClick = onEnableAccess, modifier = Modifier.fillMaxWidth().padding(top = 8.dp).height(48.dp), shape = RoundedCornerShape(16.dp), colors = ButtonDefaults.buttonColors(containerColor = Mint, contentColor = dark)) { Text("Connect screen time  →", fontWeight = FontWeight.Bold) }
             } else {
@@ -1200,6 +1206,22 @@ private fun BottomNavigation(selectedTab: String, onSelect: (String) -> Unit) {
                 Text(label, color = tabTint, fontSize = 9.sp, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium)
             }
         }
+    }
+}
+
+private fun formatDurationCompact(minutes: Long): String {
+    val hours = minutes / 60
+    val remainingMinutes = minutes % 60
+    return if (hours > 0) "${hours}h ${remainingMinutes}m" else "${remainingMinutes}m"
+}
+
+private fun formatDurationWords(minutes: Long): String {
+    val hours = minutes / 60
+    val remainingMinutes = minutes % 60
+    return when {
+        hours > 0 && remainingMinutes > 0 -> "${hours} hours and ${remainingMinutes} minutes"
+        hours > 0 -> "${hours} hours"
+        else -> "${remainingMinutes} minutes"
     }
 }
 
