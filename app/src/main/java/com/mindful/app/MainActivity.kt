@@ -324,12 +324,14 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun startProtectionSetupIfNeeded() {
-        val prefs = getSharedPreferences("mindful_protection", MODE_PRIVATE)
+        val prefs = getSharedPreferences(AdultContentVpnService.PREFS, MODE_PRIVATE)
+        // Never activate the VPN merely because Android permission was granted.
+        // Resume automatically only when the user previously enabled protection.
+        if (!prefs.getBoolean(AdultContentVpnService.PREF_PROTECTION_ENABLED, false)) return
         if (VpnService.prepare(this) == null) {
             startAdultProtectionService()
-        } else if (!prefs.getBoolean("permission_prompted", false)) {
-            prefs.edit().putBoolean("permission_prompted", true).apply()
-            requestAdultProtection()
+        } else {
+            Log.w("MindfulAdultProtection", "VPN approval is missing; ask the user to re-enable protection from the app")
         }
     }
 
