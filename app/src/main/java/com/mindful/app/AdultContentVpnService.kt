@@ -261,28 +261,27 @@ class AdultContentVpnService : VpnService() {
     }
 
     private fun forwardDns(query: ByteArray): ByteArray? {
-        var socket: DatagramSocket? = null
-        return try {
-            socket = DatagramSocket()
-            if (!protect(socket)) throw IllegalStateException("Could not protect upstream DNS socket")
-            socket.soTimeout = 3500
-            val server = InetAddress.getByName(UPSTREAM_DNS)
-            socket.send(DatagramPacket(query, query.size, server, 53))
-            val buffer = ByteArray(4096)
-            val reply = DatagramPacket(buffer, buffer.size)
-            socket.receive(reply)
-            buffer.copyOf(reply.length)
-        } catch (e: SocketTimeoutException) {
-            recordUpstreamFailure()
-            Log.w(TAG, "Upstream DNS timed out")
-            null
-        } catch (e: Exception) {
-            recordUpstreamFailure()
-            Log.w(TAG, "Upstream DNS failed", e)
-            null
-        } finally {
-            socket?.close()
+        val servers = listOf(UPSTREAM_DNS, FALLBACK_UPSTREAM_DNS)
+        for (serverAddress in servers) {
+            var socket: DatagramSocket? = null
+            try {
+                socket = DatagramSocket()
+                if (!protect(socket)) throw IllegalStateException("Could not protect upstream DNS socket")
+                socket.soTimeout = 2500
+                val server = InetAddress.getByName(serverAddress)
+                socket.send(DatagramPacket(query, query.size, server, 53))
+                val buffer = ByteArray(4096)
+                val reply = DatagramPacket(buffer, buffer.size)
+                socket.receive(reply)
+                return buffer.copyOf(reply.length)
+            } catch (error: Exception) {
+                Log.w(TAG, "DNS upstream $serverAddress failed; trying fallback if available", error)
+            } finally {
+                socket?.close()
+            }
         }
+        recordUpstreamFailure()
+        return null
     }
 
     private fun recordBlockedLookup() {
@@ -473,6 +472,7 @@ class AdultContentVpnService : VpnService() {
         private const val VPN_IPV6_ADDRESS = "fd00:1111:2222::1"
         private const val TUN_IPV6_ADDRESS = "fd00:1111:2222::2"
         private const val UPSTREAM_DNS = "1.1.1.1"
+        private const val FALLBACK_UPSTREAM_DNS = "8.8.8.8"
         private const val BLOCKLIST_URL = "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/domains/porn.txt"
         private const val CHANNEL_ID = "mindful_adult_protection"
         private const val NOTIFICATION_ID = 554
