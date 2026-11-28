@@ -9,6 +9,13 @@ import android.net.VpnService
 import android.os.Build
 import android.os.ParcelFileDescriptor
 import android.util.Log
+import androidx.work.Constraints
+import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.ExistingWorkPolicy
+import androidx.work.NetworkType
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.PeriodicWorkRequestBuilder
+import androidx.work.WorkManager
 import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.net.DatagramPacket
@@ -17,6 +24,7 @@ import java.net.InetAddress
 import java.net.SocketTimeoutException
 import java.net.URL
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -32,6 +40,7 @@ class AdultContentVpnService : VpnService() {
     override fun onCreate() {
         super.onCreate()
         startAsForeground()
+        scheduleBlocklistUpdates()
         reloadCustomDomains()
         executor.execute { refreshBlocklist() }
     }
@@ -43,10 +52,11 @@ class AdultContentVpnService : VpnService() {
     }
 
     private fun reloadCustomDomains() {
-        val custom = getSharedPreferences(PREFS, MODE_PRIVATE)
-            .getStringSet(PREF_CUSTOM_DOMAINS, emptySet()).orEmpty()
+        val prefs = getSharedPreferences(PREFS, MODE_PRIVATE)
+        val custom = prefs.getStringSet(PREF_CUSTOM_DOMAINS, emptySet()).orEmpty()
+        downloadedDomains = prefs.getStringSet(PREF_DOWNLOADED_DOMAINS, emptySet()).orEmpty()
         blockedDomains = starterDomains + downloadedDomains + custom
-        Log.i(TAG, "Custom blocklist refreshed; ${custom.size} user domains active")
+        Log.i(TAG, "Loaded ${downloadedDomains.size} saved and ${custom.size} custom domains")
     }
 
     private fun startAsForeground() {
@@ -56,6 +66,29 @@ class AdultContentVpnService : VpnService() {
         } else {
             startForeground(NOTIFICATION_ID, notification)
         }
+    }
+
+    private fun scheduleBlocklistUpdates() {
+        val workManager = WorkManager.getInstance(applicationContext)
+        val constraints = Constraints.Builder()
+            .setRequiredNetworkType(NetworkType.CONNECTED)
+            .build()
+        val refresh = PeriodicWorkRequestBuilder<AdultBlocklistWorker>(24, TimeUnit.HOURS)
+            .setConstraints(constraints)
+            .build()
+        workManager.enqueueUniquePeriodicWork(
+            BLOCKLIST_WORK_NAME,
+            ExistingPeriodicWorkPolicy.KEEP,
+            refresh
+        )
+        val initial = OneTimeWorkRequestBuilder<AdultBlocklistWorker>()
+            .setConstraints(constraints)
+            .build()
+        workManager.enqueueUniqueWork(
+            BLOCKLIST_INITIAL_WORK_NAME,
+            ExistingWorkPolicy.KEEP,
+            initial
+        )
     }
 
     private fun establishTunnel() {
@@ -249,8 +282,12 @@ class AdultContentVpnService : VpnService() {
                 }.toSet()
             }
             downloadedDomains = downloaded
-            val custom = getSharedPreferences(PREFS, MODE_PRIVATE)
-                .getStringSet(PREF_CUSTOM_DOMAINS, emptySet()).orEmpty()
+            val prefs = getSharedPreferences(PREFS, MODE_PRIVATE)
+            prefs.edit()
+                .putStringSet(PREF_DOWNLOADED_DOMAINS, downloaded)
+                .putLong(PREF_BLOCKLIST_UPDATED_AT, System.currentTimeMillis())
+                .apply()
+            val custom = prefs.getStringSet(PREF_CUSTOM_DOMAINS, emptySet()).orEmpty()
             blockedDomains = starterDomains + downloaded + custom
             Log.i(TAG, "Loaded ${downloaded.size} downloaded adult domains and ${custom.size} custom domains; ${blockedDomains.size} total")
         } catch (e: Exception) {
@@ -305,6 +342,10 @@ class AdultContentVpnService : VpnService() {
         const val VPN_ADDRESS = "10.111.222.1"
         const val PREFS = "mindful_protection"
         const val PREF_CUSTOM_DOMAINS = "custom_blocked_domains"
+        const val PREF_DOWNLOADED_DOMAINS = "downloaded_adult_domains"
+        const val PREF_BLOCKLIST_UPDATED_AT = "adult_blocklist_updated_at"
+        private const val BLOCKLIST_WORK_NAME = "mindful_adult_blocklist_daily"
+        private const val BLOCKLIST_INITIAL_WORK_NAME = "mindful_adult_blocklist_initial"
         const val PREF_PROTECTION_ENABLED = "protection_enabled"
         private const val TUN_ADDRESS = "10.111.222.2"
         private const val UPSTREAM_DNS = "1.1.1.1"
