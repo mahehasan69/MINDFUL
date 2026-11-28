@@ -195,8 +195,18 @@ class AdultContentVpnService : VpnService() {
         }
     }
 
-    private fun isBlocked(domain: String): Boolean =
-        blockedDomains.any { domain == it || domain.endsWith(".$it") }
+    private fun isBlocked(domain: String): Boolean {
+        // Check hostname suffixes in O(label-count), rather than scanning every
+        // entry in a potentially large downloaded blocklist for each DNS query.
+        var candidate = domain.trimEnd('.').lowercase()
+        while (candidate.isNotEmpty()) {
+            if (blockedDomains.contains(candidate)) return true
+            val separator = candidate.indexOf('.')
+            if (separator < 0) break
+            candidate = candidate.substring(separator + 1)
+        }
+        return false
+    }
 
     private fun blockedResponse(query: ByteArray): ByteArray {
         val response = query.copyOf()
