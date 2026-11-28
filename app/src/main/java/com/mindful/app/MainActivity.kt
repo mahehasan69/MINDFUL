@@ -331,7 +331,7 @@ class MainActivity : ComponentActivity() {
         if (VpnService.prepare(this) == null) {
             startAdultProtectionService()
         } else {
-            Log.w("MindfulAdultProtection", "VPN approval is missing; ask the user to re-enable protection from the app")
+            // The user must grant VPN permission again from the protection control.
         }
     }
 
