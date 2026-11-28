@@ -486,7 +486,44 @@ class MainActivity : ComponentActivity() {
         val launchableApps = packageManager.getInstalledApplications(0)
             .filter { it.packageName != packageName && packageManager.getLaunchIntentForPackage(it.packageName) != null }
         val trackedPackages = launchableApps.mapTo(hashSetOf()) { it.packageName }
-        val totalMinutes = trackedPackages.sumOf { todayStats[it]?.totalTimeInForeground ?: 0L } / 60_000L
+
+        // Count the union of foreground intervals, not the sum of every app's
+        // UsageStats duration. Some Android builds report overlapping app time.
+        val totalEvents = manager.queryEvents(todayStart, now)
+        val activeForegroundPackages = hashSetOf<String>()
+        var foregroundIntervalStart = 0L
+        var totalForegroundMillis = 0L
+        if (totalEvents != null) {
+            val event = android.app.usage.UsageEvents.Event()
+            while (totalEvents.hasNextEvent()) {
+                totalEvents.getNextEvent(event)
+                val pkg = event.packageName
+                if (pkg !in trackedPackages) continue
+                val resumed = event.eventType == android.app.usage.UsageEvents.Event.ACTIVITY_RESUMED ||
+                    event.eventType == android.app.usage.UsageEvents.Event.MOVE_TO_FOREGROUND
+                val paused = event.eventType == android.app.usage.UsageEvents.Event.ACTIVITY_PAUSED ||
+                    event.eventType == android.app.usage.UsageEvents.Event.MOVE_TO_BACKGROUND
+
+                if (resumed) {
+                    val wasEmpty = activeForegroundPackages.isEmpty()
+                    activeForegroundPackages.add(pkg)
+                    if (wasEmpty && activeForegroundPackages.isNotEmpty()) {
+                        foregroundIntervalStart = event.timeStamp
+                    }
+                } else if (paused) {
+                    activeForegroundPackages.remove(pkg)
+                    if (activeForegroundPackages.isEmpty() && foregroundIntervalStart > 0L) {
+                        totalForegroundMillis += (event.timeStamp - foregroundIntervalStart).coerceAtLeast(0L)
+                        foregroundIntervalStart = 0L
+                    }
+                }
+            }
+        }
+        if (activeForegroundPackages.isNotEmpty() && foregroundIntervalStart > 0L) {
+            totalForegroundMillis += (now - foregroundIntervalStart).coerceAtLeast(0L)
+        }
+        val elapsedTodayMillis = (now - todayStart).coerceAtLeast(0L)
+        val totalMinutes = (totalForegroundMillis.coerceIn(0L, elapsedTodayMillis) / 60_000L)
         val apps = launchableApps.mapNotNull { app ->
             val appMillis = todayStats[app.packageName]?.totalTimeInForeground ?: 0L
             val minutes = (appMillis + 30_000L) / 60_000L
