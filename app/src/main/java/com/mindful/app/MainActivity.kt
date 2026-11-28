@@ -76,6 +76,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.platform.LocalContext
 import com.mindful.app.ui.theme.MINDFULTheme
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -724,6 +725,14 @@ private fun HomeScreen(
     val progress = (trackedMinutes.toFloat() / goalMinutes.coerceAtLeast(1)).coerceIn(0f, 1f)
     val date = SimpleDateFormat("EEEE, d MMM", Locale.getDefault()).format(Date())
     val remaining = (goalMinutes - trackedMinutes).coerceAtLeast(0)
+    val protectionContext = LocalContext.current
+    val protectionPrefs = protectionContext.getSharedPreferences(AdultContentVpnService.PREFS, Context.MODE_PRIVATE)
+    val downloadedDomainCount = protectionPrefs.getInt(AdultContentVpnService.PREF_BLOCKLIST_DOMAIN_COUNT, 0)
+    val blocklistUpdatedAt = protectionPrefs.getLong(AdultContentVpnService.PREF_BLOCKLIST_UPDATED_AT, 0L)
+    val blockedLookupCount = protectionPrefs.getLong(AdultContentVpnService.PREF_BLOCKED_LOOKUP_COUNT, 0L)
+    val upstreamFailureCount = protectionPrefs.getLong(AdultContentVpnService.PREF_UPSTREAM_FAILURE_COUNT, 0L)
+    val privateDnsMode = Settings.Global.getString(protectionContext.contentResolver, "private_dns_mode")
+    val privateDnsEnabled = privateDnsMode != null && privateDnsMode != "off"
     val dark = Color(0xFF000000)
     val panel = Color(0xFF1C1C1E)
     val soft = Color(0xFF98989D)
@@ -812,11 +821,15 @@ private fun HomeScreen(
         Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(23.dp)).background(Color(0xFF1C1C1E)).border(1.dp, Color(0xFF0A84FF), RoundedCornerShape(23.dp)).padding(17.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("ADULT CONTENT PROTECTION", color = Mint, fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp)
             Text("Block known adult domains across apps using private DNS filtering.", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-            Text(if (adultProtectionActive) "VPN permission granted · filtering service running" else "Not active · one-time Android VPN approval required", color = Color(0xFF9BB9AA), fontSize = 11.sp)
+            Text(if (adultProtectionActive) "VPN filtering tunnel is running" else "Not active · Android VPN approval is required", color = Color(0xFF9BB9AA), fontSize = 11.sp)
             Button(onClick = onEnableAdultProtection, enabled = !adultProtectionActive, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = Mint, contentColor = Color(0xFF061712), disabledContainerColor = Color(0xFF38383A), disabledContentColor = Color.White)) {
                 Text(if (adultProtectionActive) "Protection is active" else "Enable adult protection", fontWeight = FontWeight.Bold)
             }
-            Text("DNS filtering covers known domains; it cannot guarantee removal of explicit posts inside every social-media feed.", color = Color(0xFF9BB9AA), fontSize = 10.sp, lineHeight = 15.sp)
+            Text(if (downloadedDomainCount > 0) "$downloadedDomainCount downloaded adult domains + built-in protection" else "Built-in protection loaded · online blocklist sync pending", color = Color(0xFF9BB9AA), fontSize = 10.sp)
+            Text(if (blocklistUpdatedAt > 0L) "Blocklist updated ${SimpleDateFormat("d MMM, HH:mm", Locale.getDefault()).format(Date(blocklistUpdatedAt))}" else "Blocklist has not synced yet", color = Color(0xFF9BB9AA), fontSize = 10.sp)
+            Text("$blockedLookupCount blocked DNS lookups · $upstreamFailureCount DNS forwarding errors", color = Color(0xFF9BB9AA), fontSize = 10.sp)
+            if (privateDnsEnabled) Text("Android Private DNS is enabled. Encrypted DNS may bypass MINDFUL's DNS filter; switch Private DNS off for stronger coverage.", color = Color(0xFFFFB547), fontSize = 10.sp, lineHeight = 15.sp)
+            Text("Limits: DNS filtering cannot reliably block app-level DNS-over-HTTPS or direct-IP connections, or remove explicit content inside social feeds.", color = Color(0xFF9BB9AA), fontSize = 10.sp, lineHeight = 15.sp)
         }
         SiteBlocklistCard(
             input = siteInput,
