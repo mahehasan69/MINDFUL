@@ -46,7 +46,20 @@ class AdultContentVpnService : VpnService() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action == ACTION_REFRESH_BLOCKLIST) reloadCustomDomains()
+        when (intent?.action) {
+            ACTION_STOP -> {
+                getSharedPreferences(PREFS, MODE_PRIVATE).edit()
+                    .putBoolean(PREF_PROTECTION_ENABLED, false).apply()
+                running.set(false)
+                active = false
+                try { tunnel?.close() } catch (_: Exception) {}
+                tunnel = null
+                stopService(Intent(this, VpnHandoverMonitorService::class.java))
+                stopSelf()
+                return START_NOT_STICKY
+            }
+            ACTION_REFRESH_BLOCKLIST -> reloadCustomDomains()
+        }
         if (!running.get()) establishTunnel()
         return START_STICKY
     }
@@ -166,7 +179,13 @@ class AdultContentVpnService : VpnService() {
         if (dnsLength < 17 || dnsOffset + dnsLength > length) return
         val query = packet.copyOfRange(dnsOffset, dnsOffset + dnsLength)
         val domain = readQuestionName(query)?.trimEnd('.')?.lowercase() ?: return
-        val response = if (isBlocked(domain)) blockedResponse(query) else forwardDns(query)
+        val blocked = isBlocked(domain)
+        val response = if (blocked) {
+            recordBlockedLookup()
+            blockedResponse(query)
+        } else {
+            forwardDns(query)
+        }
         if (response == null || response.size > 60000) return
         val reply = buildIpv4UdpReply(packet, ihl, udpOffset, response)
         output.write(reply)
@@ -185,14 +204,32 @@ class AdultContentVpnService : VpnService() {
             socket.receive(reply)
             buffer.copyOf(reply.length)
         } catch (e: SocketTimeoutException) {
+            recordUpstreamFailure()
             Log.w(TAG, "Upstream DNS timed out")
             null
         } catch (e: Exception) {
+            recordUpstreamFailure()
             Log.w(TAG, "Upstream DNS failed", e)
             null
         } finally {
             socket?.close()
         }
+    }
+
+    private fun recordBlockedLookup() {
+        val prefs = getSharedPreferences(PREFS, MODE_PRIVATE)
+        prefs.edit()
+            .putLong(PREF_BLOCKED_LOOKUP_COUNT, prefs.getLong(PREF_BLOCKED_LOOKUP_COUNT, 0L) + 1L)
+            .putLong(PREF_LAST_BLOCKED_AT, System.currentTimeMillis())
+            .apply()
+    }
+
+    private fun recordUpstreamFailure() {
+        val prefs = getSharedPreferences(PREFS, MODE_PRIVATE)
+        prefs.edit()
+            .putLong(PREF_UPSTREAM_FAILURE_COUNT, prefs.getLong(PREF_UPSTREAM_FAILURE_COUNT, 0L) + 1L)
+            .putLong(PREF_LAST_UPSTREAM_FAILURE_AT, System.currentTimeMillis())
+            .apply()
     }
 
     private fun isBlocked(domain: String): Boolean {
@@ -296,6 +333,7 @@ class AdultContentVpnService : VpnService() {
             prefs.edit()
                 .putStringSet(PREF_DOWNLOADED_DOMAINS, downloaded)
                 .putLong(PREF_BLOCKLIST_UPDATED_AT, System.currentTimeMillis())
+                .putInt(PREF_BLOCKLIST_DOMAIN_COUNT, downloaded.size)
                 .apply()
             val custom = prefs.getStringSet(PREF_CUSTOM_DOMAINS, emptySet()).orEmpty()
             blockedDomains = starterDomains + downloaded + custom
@@ -354,6 +392,11 @@ class AdultContentVpnService : VpnService() {
         const val PREF_CUSTOM_DOMAINS = "custom_blocked_domains"
         const val PREF_DOWNLOADED_DOMAINS = "downloaded_adult_domains"
         const val PREF_BLOCKLIST_UPDATED_AT = "adult_blocklist_updated_at"
+        const val PREF_BLOCKLIST_DOMAIN_COUNT = "adult_blocklist_domain_count"
+        const val PREF_BLOCKED_LOOKUP_COUNT = "adult_blocked_lookup_count"
+        const val PREF_LAST_BLOCKED_AT = "adult_last_blocked_at"
+        const val PREF_UPSTREAM_FAILURE_COUNT = "adult_upstream_failure_count"
+        const val PREF_LAST_UPSTREAM_FAILURE_AT = "adult_last_upstream_failure_at"
         private const val BLOCKLIST_WORK_NAME = "mindful_adult_blocklist_daily"
         private const val BLOCKLIST_INITIAL_WORK_NAME = "mindful_adult_blocklist_initial"
         const val PREF_PROTECTION_ENABLED = "protection_enabled"
