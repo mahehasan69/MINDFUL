@@ -45,6 +45,7 @@ class AdultBlocklistWorker(
             prefs.edit()
                 .putStringSet(AdultContentVpnService.PREF_DOWNLOADED_DOMAINS, domains)
                 .putLong(AdultContentVpnService.PREF_BLOCKLIST_UPDATED_AT, System.currentTimeMillis())
+                .putInt(AdultContentVpnService.PREF_BLOCKLIST_DOMAIN_COUNT, domains.size)
                 .apply()
 
             // Ask the running service to load the newly persisted list. If Android
