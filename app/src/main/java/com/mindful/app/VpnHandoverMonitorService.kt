@@ -6,7 +6,6 @@ import android.app.NotificationManager
 import android.app.Service
 import android.content.Intent
 import android.net.ConnectivityManager
-import android.net.Network
 import android.net.NetworkCapabilities
 import android.os.Build
 import android.os.Handler
@@ -15,62 +14,29 @@ import android.os.Looper
 import android.util.Log
 
 /**
- * Long-lived foreground observer started from the user's protection toggle.
- * It watches the default network and retries VPN recovery after a competing
- * VPN releases ownership.
+ * Waits politely while another VPN owns Android's single VPN slot.
+ *
+ * Recovery is deliberately checked only once every 10 minutes. If any VPN
+ * transport is currently active while MINDFUL is inactive, we assume another
+ * VPN owns the slot and do not try to start MINDFUL.
  */
 class VpnHandoverMonitorService : Service() {
-    private var callback: ConnectivityManager.NetworkCallback? = null
     private val handler = Handler(Looper.getMainLooper())
-    @Volatile private var hasObservedVpn = false
-    @Volatile private var lastRecoveryAttemptAt = 0L
     private var connectivityManager: ConnectivityManager? = null
 
-    private val poll = object : Runnable {
+    private val recoveryCheck = object : Runnable {
         override fun run() {
-            connectivityManager?.let { inspectDefaultNetwork(it) }
-            handler.postDelayed(this, POLL_INTERVAL_MS)
+            checkAndRecover()
+            handler.postDelayed(this, RECOVERY_INTERVAL_MS)
         }
     }
 
     override fun onCreate() {
         super.onCreate()
-        startForeground(NOTIFICATION_ID, notification("Automatic recovery is ready."))
-        val manager = getSystemService(ConnectivityManager::class.java) ?: run {
-            stopSelf()
-            return
-        }
-        connectivityManager = manager
-        val networkCallback = object : ConnectivityManager.NetworkCallback() {
-            override fun onAvailable(network: Network) {
-                inspectDefaultNetwork(manager)
-            }
-
-            override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
-                // registerDefaultNetworkCallback only reports the current default
-                // network. Do not compare against activeNetwork here: Android can
-                // deliver this callback before activeNetwork reflects the change.
-                if (capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) {
-                    hasObservedVpn = true
-                    updateNotification("VPN detected · monitoring for its disconnect.")
-                } else if (hasObservedVpn) {
-                    requestVpnRecovery()
-                }
-            }
-
-            override fun onLost(network: Network) {
-                inspectDefaultNetwork(manager)
-            }
-        }
-        callback = networkCallback
-        try {
-            manager.registerDefaultNetworkCallback(networkCallback)
-            inspectDefaultNetwork(manager)
-            handler.post(poll)
-        } catch (e: Exception) {
-            Log.e(TAG, "Unable to register VPN handover observer", e)
-            stopSelf()
-        }
+        startForeground(NOTIFICATION_ID, notification("Waiting for the next 10-minute VPN check."))
+        connectivityManager = getSystemService(ConnectivityManager::class.java)
+        // Do not compete immediately with the VPN that just replaced MINDFUL.
+        handler.postDelayed(recoveryCheck, RECOVERY_INTERVAL_MS)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -83,42 +49,57 @@ class VpnHandoverMonitorService : Service() {
         return START_STICKY
     }
 
-    private fun inspectDefaultNetwork(manager: ConnectivityManager) {
-        val network = manager.activeNetwork ?: return
-        val capabilities = manager.getNetworkCapabilities(network) ?: return
-        if (capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) {
-            hasObservedVpn = true
-            updateNotification("VPN detected · monitoring for its disconnect.")
-        } else if (hasObservedVpn) {
-            requestVpnRecovery()
-        }
-    }
-
     @Synchronized
-    private fun requestVpnRecovery() {
+    private fun checkAndRecover() {
         val prefs = getSharedPreferences(AdultContentVpnService.PREFS, MODE_PRIVATE)
         if (!prefs.getBoolean(AdultContentVpnService.PREF_PROTECTION_ENABLED, false)) {
             stopSelf()
             return
         }
-        if (AdultContentVpnService.active) return
 
-        val now = android.os.SystemClock.elapsedRealtime()
-        if (now - lastRecoveryAttemptAt < RECOVERY_RETRY_MS) return
-        lastRecoveryAttemptAt = now
-        updateNotification("Other VPN disconnected · restoring MINDFUL protection.")
+        if (AdultContentVpnService.active) {
+            updateNotification("MINDFUL Adult Protection is active.")
+            return
+        }
+
+        val manager = connectivityManager
+        if (manager == null) {
+            updateNotification("VPN status unavailable · will check again in 10 minutes.")
+            Log.w(TAG, "ConnectivityManager unavailable; recovery deferred")
+            return
+        }
+
+        val anotherVpnIsConnected = try {
+            manager.allNetworks.any { network ->
+                manager.getNetworkCapabilities(network)
+                    ?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "Unable to inspect active VPN networks; recovery deferred for safety", e)
+            updateNotification("Could not verify VPN status · will check again in 10 minutes.")
+            return
+        }
+
+        if (anotherVpnIsConnected) {
+            updateNotification("Another VPN is connected · MINDFUL will wait 10 minutes.")
+            Log.i(TAG, "Another VPN detected; skipping this recovery attempt")
+            return
+        }
+
+        updateNotification("No other VPN detected · trying to restore MINDFUL protection.")
         try {
-            val intent = Intent(this, AdultContentVpnService::class.java).apply {
+            val startIntent = Intent(this, AdultContentVpnService::class.java).apply {
                 action = AdultContentVpnService.ACTION_START
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                startForegroundService(intent)
+                startForegroundService(startIntent)
             } else {
-                startService(intent)
+                startService(startIntent)
             }
-            Log.i(TAG, "Requested MINDFUL VPN recovery; monitor will retry until the tunnel is active")
+            Log.i(TAG, "Requested MINDFUL VPN recovery; next check is in 10 minutes")
         } catch (e: Exception) {
-            Log.e(TAG, "Unable to start MINDFUL VPN recovery", e)
+            Log.e(TAG, "Unable to start MINDFUL VPN recovery; next check will retry", e)
+            updateNotification("Reconnect attempt failed · will try again in 10 minutes.")
         }
     }
 
@@ -129,8 +110,12 @@ class VpnHandoverMonitorService : Service() {
                 NotificationChannel(CHANNEL_ID, "MINDFUL VPN recovery", NotificationManager.IMPORTANCE_LOW)
             )
         }
-        val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) Notification.Builder(this, CHANNEL_ID)
-            else @Suppress("DEPRECATION") Notification.Builder(this)
+        val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            Notification.Builder(this, CHANNEL_ID)
+        } else {
+            @Suppress("DEPRECATION")
+            Notification.Builder(this)
+        }
         return builder.setSmallIcon(android.R.drawable.ic_lock_lock)
             .setContentTitle("MINDFUL protection")
             .setContentText(message)
@@ -143,12 +128,7 @@ class VpnHandoverMonitorService : Service() {
     }
 
     override fun onDestroy() {
-        handler.removeCallbacks(poll)
-        callback?.let {
-            try { connectivityManager?.unregisterNetworkCallback(it) }
-            catch (_: Exception) { }
-        }
-        callback = null
+        handler.removeCallbacks(recoveryCheck)
         connectivityManager = null
         super.onDestroy()
     }
@@ -159,7 +139,6 @@ class VpnHandoverMonitorService : Service() {
         private const val TAG = "MindfulVpnHandover"
         private const val CHANNEL_ID = "mindful_vpn_handover"
         private const val NOTIFICATION_ID = 555
-        private const val POLL_INTERVAL_MS = 1_000L
-        private const val RECOVERY_RETRY_MS = 2_500L
+        private const val RECOVERY_INTERVAL_MS = 10 * 60 * 1000L
     }
 }
