@@ -110,8 +110,11 @@ class AdultContentVpnService : VpnService() {
                 .setSession("MINDFUL Adult Protection")
                 .setMtu(1500)
                 .addAddress(TUN_ADDRESS, 32)
+                .addAddress(TUN_IPV6_ADDRESS, 128)
                 .addDnsServer(VPN_ADDRESS)
+                .addDnsServer(VPN_IPV6_ADDRESS)
                 .addRoute(VPN_ADDRESS, 32)
+                .addRoute(VPN_IPV6_ADDRESS, 128)
             val established = builder.establish()
             if (established == null) {
                 active = false
@@ -158,7 +161,10 @@ class AdultContentVpnService : VpnService() {
             try {
                 val length = input.read(packet)
                 if (length <= 0) continue
-                handleIpv4Packet(packet, length, output)
+                when ((packet[0].toInt() ushr 4) and 0x0f) {
+                    4 -> handleIpv4Packet(packet, length, output)
+                    6 -> handleIpv6Packet(packet, length, output)
+                }
             } catch (e: Exception) {
                 if (running.get()) Log.w(TAG, "DNS packet processing failed", e)
             }
@@ -189,6 +195,69 @@ class AdultContentVpnService : VpnService() {
         if (response == null || response.size > 60000) return
         val reply = buildIpv4UdpReply(packet, ihl, udpOffset, response)
         output.write(reply)
+    }
+
+    private fun handleIpv6Packet(packet: ByteArray, length: Int, output: FileOutputStream) {
+        // IPv6 base header only. Extension-header chains and fragments are ignored safely.
+        if (length < 48 || ((packet[0].toInt() ushr 4) and 0x0f) != 6) return
+        if ((packet[6].toInt() and 0xff) != 17) return
+        val udpOffset = 40
+        if (u16(packet, udpOffset + 2) != 53) return
+        val udpLength = u16(packet, udpOffset + 4)
+        val dnsLength = udpLength - 8
+        if (dnsLength < 17 || udpOffset + udpLength > length) return
+        val query = packet.copyOfRange(udpOffset + 8, udpOffset + 8 + dnsLength)
+        val domain = readQuestionName(query)?.trimEnd('.')?.lowercase() ?: return
+        val response = if (isBlocked(domain)) {
+            recordBlockedLookup()
+            blockedResponse(query)
+        } else {
+            forwardDns(query)
+        } ?: return
+        if (response.size > 60000) return
+        output.write(buildIpv6UdpReply(packet, response))
+    }
+
+    private fun buildIpv6UdpReply(request: ByteArray, dns: ByteArray): ByteArray {
+        val udpLength = 8 + dns.size
+        val result = ByteArray(40 + udpLength)
+        request.copyInto(result, 0, 0, 40)
+        // Swap IPv6 source and destination addresses.
+        for (i in 0 until 16) {
+            result[8 + i] = request[24 + i]
+            result[24 + i] = request[8 + i]
+        }
+        put16(result, 4, udpLength)
+        result[7] = 64
+        put16(result, 40, u16(request, 42))
+        put16(result, 42, u16(request, 40))
+        put16(result, 44, udpLength)
+        put16(result, 46, 0)
+        dns.copyInto(result, 48)
+        put16(result, 46, ipv6UdpChecksum(result, udpLength))
+        return result
+    }
+
+    private fun ipv6UdpChecksum(packet: ByteArray, udpLength: Int): Int {
+        var sum = 0L
+        fun addWord(value: Int) { sum += value.toLong() }
+        var p = 8
+        while (p < 40) {
+            addWord(u16(packet, p))
+            p += 2
+        }
+        addWord((udpLength ushr 16) and 0xffff)
+        addWord(udpLength and 0xffff)
+        addWord(17) // UDP next-header value in the IPv6 pseudo-header.
+        p = 40
+        while (p + 1 < 40 + udpLength) {
+            addWord(u16(packet, p))
+            p += 2
+        }
+        if (p < 40 + udpLength) addWord((packet[p].toInt() and 0xff) shl 8)
+        while ((sum ushr 16) != 0L) sum = (sum and 0xffff) + (sum ushr 16)
+        val checksum = sum.inv().toInt() and 0xffff
+        return if (checksum == 0) 0xffff else checksum
     }
 
     private fun forwardDns(query: ByteArray): ByteArray? {
@@ -401,6 +470,8 @@ class AdultContentVpnService : VpnService() {
         private const val BLOCKLIST_INITIAL_WORK_NAME = "mindful_adult_blocklist_initial"
         const val PREF_PROTECTION_ENABLED = "protection_enabled"
         private const val TUN_ADDRESS = "10.111.222.2"
+        private const val VPN_IPV6_ADDRESS = "fd00:1111:2222::1"
+        private const val TUN_IPV6_ADDRESS = "fd00:1111:2222::2"
         private const val UPSTREAM_DNS = "1.1.1.1"
         private const val BLOCKLIST_URL = "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/domains/porn.txt"
         private const val CHANNEL_ID = "mindful_adult_protection"
