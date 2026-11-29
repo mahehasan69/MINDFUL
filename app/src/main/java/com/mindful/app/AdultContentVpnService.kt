@@ -128,7 +128,7 @@ class AdultContentVpnService : VpnService() {
             val fd = established.fileDescriptor
             running.set(true)
             active = true
-                updateNotification("Adult-domain DNS filtering is running.")
+            updateNotification("Adult-domain DNS filtering is running.")
             executor.execute { packetLoop(fd) }
         } catch (e: Exception) {
             active = false
