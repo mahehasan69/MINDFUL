@@ -1,5 +1,10 @@
 package com.mindful.app
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import org.json.JSONArray
+import org.json.JSONObject
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -40,6 +45,73 @@ private data class GardenEntry(
     val distraction: Int,
     val habit: String
 )
+
+
+private fun isGardenBackupKey(key: String): Boolean =
+    key == "daily_note" || key == "note_date" ||
+        key.matches(Regex("(memory|mood|productivity|distraction|habit)_\\\\d{4}-\\\\d{2}-\\\\d{2}")) ||
+        key.matches(Regex("month_reflection_\\\\d{4}-\\\\d{2}"))
+
+private fun exportGardenJson(prefs: android.content.SharedPreferences): String {
+    val records = JSONArray()
+    prefs.all.filterKeys(::isGardenBackupKey).toSortedMap().forEach { (key, value) ->
+        val record = JSONObject().put("key", key)
+        when (value) {
+            is String -> record.put("type", "string").put("value", value)
+            is Int -> record.put("type", "int").put("value", value)
+            is Long -> record.put("type", "long").put("value", value)
+            is Float -> record.put("type", "float").put("value", value.toDouble())
+            is Boolean -> record.put("type", "boolean").put("value", value)
+            is Set<*> -> record.put("type", "string_set").put(
+                "value", JSONArray(value.filterIsInstance<String>())
+            )
+        }
+        if (record.has("type")) records.put(record)
+    }
+    return JSONObject()
+        .put("schemaVersion", 1)
+        .put("app", "MINDFUL")
+        .put("exportedAt", System.currentTimeMillis())
+        .put("entries", records)
+        .toString(2)
+}
+
+private fun importGardenJson(
+    json: String,
+    prefs: android.content.SharedPreferences
+): Pair<Int, Int> {
+    val root = JSONObject(json)
+    require(root.optInt("schemaVersion", -1) == 1) { "Unsupported backup version." }
+    val records = root.optJSONArray("entries") ?: JSONArray()
+    val editor = prefs.edit()
+    var imported = 0
+    var skipped = 0
+    for (index in 0 until records.length()) {
+        val record = records.optJSONObject(index) ?: continue
+        val key = record.optString("key")
+        if (!isGardenBackupKey(key)) { skipped++; continue }
+        if (prefs.contains(key)) { skipped++; continue }
+        val value = record.opt("value")
+        when (record.optString("type")) {
+            "string" -> if (value is String) editor.putString(key, value) else skipped++
+            "int" -> if (value is Number) editor.putInt(key, value.toInt()) else skipped++
+            "long" -> if (value is Number) editor.putLong(key, value.toLong()) else skipped++
+            "float" -> if (value is Number) editor.putFloat(key, value.toFloat()) else skipped++
+            "boolean" -> if (value is Boolean) editor.putBoolean(key, value) else skipped++
+            "string_set" -> {
+                val array = record.optJSONArray("value")
+                if (array != null) {
+                    editor.putStringSet(key, (0 until array.length()).mapNotNull { array.optString(it) }.toSet())
+                } else skipped++
+            }
+            else -> skipped++
+        }
+        if (record.optString("type") in setOf("string", "int", "long", "float", "boolean", "string_set") &&
+            (value is String || value is Number || value is Boolean || value is JSONArray)) imported++
+    }
+    editor.apply()
+    return imported to skipped
+}
 
 private val gardenAccent = Color(0xFF65DDB5)
 private val gardenMuted = Color(0xFF9BA6A2)
@@ -83,6 +155,33 @@ internal fun MemoryGardenCard() {
     var saved by remember { mutableStateOf(false) }
     var monthSaved by remember { mutableStateOf(false) }
 
+    var backupStatus by remember { mutableStateOf("") }
+    val exportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        if (uri != null) {
+            backupStatus = runCatching {
+                val json = exportGardenJson(prefs)
+                context.contentResolver.openOutputStream(uri)?.bufferedWriter()?.use { it.write(json) }
+                    ?: error("Could not open the selected file.")
+                "Backup exported successfully."
+            }.getOrElse { "Export failed: ${it.message ?: "unknown error"}" }
+        }
+    }
+    val importLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            backupStatus = runCatching {
+                val json = context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+                    ?: error("Could not read the selected file.")
+                val result = importGardenJson(json, prefs)
+                entries = loadGardenEntries(prefs)
+                "Imported ${result.first} values; kept ${result.second} existing or unsupported values unchanged."
+            }.getOrElse { "Import failed: ${it.message ?: "invalid backup"}" }
+        }
+    }
+
     val filteredEntries = entries.filter {
         search.isBlank() || it.date.contains(search.trim(), ignoreCase = true) ||
             it.note.contains(search.trim(), ignoreCase = true) ||
@@ -108,6 +207,23 @@ internal fun MemoryGardenCard() {
         Text("MEMORY GARDEN", color = gardenAccent, fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp)
         Text("A quiet place to remember your progress", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
         Text("Your journal stays on this phone. Entries are saved by date, so a new day never overwrites an older memory.", color = gardenMuted, fontSize = 10.sp, lineHeight = 15.sp)
+
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(
+                onClick = { exportLauncher.launch("MINDFUL-Memory-Garden-$today.json") },
+                modifier = Modifier.weight(1f),
+                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF24483C), contentColor = gardenAccent)
+            ) { Text("Export backup") }
+            Button(
+                onClick = { importLauncher.launch(arrayOf("application/json", "text/*", "application/octet-stream")) },
+                modifier = Modifier.weight(1f),
+                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2C3833), contentColor = gardenAccent)
+            ) { Text("Import backup") }
+        }
+        if (backupStatus.isNotBlank()) {
+            Text(backupStatus, color = gardenAccent, fontSize = 10.sp, lineHeight = 15.sp)
+        }
+        Text("Import merges missing values only. Existing memories are never overwritten.", color = gardenMuted, fontSize = 9.sp)
 
         Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Color(0xFF202B27)).padding(13.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(growth, fontSize = 35.sp)
