@@ -1263,6 +1263,7 @@ private fun AccountScreen(hasUsageAccess: Boolean, onEnableAccess: () -> Unit, o
         }
         InfoTile("Your privacy", "Stored on this device", "The current app does not require a MINDFUL cloud account or send account credentials to a server.")
         InfoTile("Your goal", "Personal wellbeing", "Set your daily social-media limit in the Focus tab and review your app usage in Digital Monitor.")
+        MemoryGardenCard()
         Text("MINDFUL  ·  YOUR SPACE, YOUR PACE", color = Muted, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
     }
 }
