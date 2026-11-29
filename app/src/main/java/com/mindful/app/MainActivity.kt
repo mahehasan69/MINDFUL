@@ -954,7 +954,7 @@ private fun InsightsScreen(
         Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(Color(0xFF1C1C1E)).padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("TOTAL SCREEN TIME · $periodTitle", color = Color(0xFF98989D), fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.3.sp)
             Text(if (hasUsageAccess) formatDuration(selectedTotal) else "Not connected", color = Color.White, fontSize = 38.sp, fontWeight = FontWeight.Bold)
-            Text(if (hasUsageAccess) "Unique foreground time from Android usage events. Individual app rows can overlap and may not add up to this total." else "Connect usage access to begin seeing your usage.", color = Color(0xFFB0B0B5), fontSize = 12.sp, lineHeight = 18.sp)
+            Text(if (hasUsageAccess) "Android-reported foreground time. Today uses foreground events; week and month use retained daily history. Multi-window activity can affect totals." else "Connect usage access to begin seeing your usage.", color = Color(0xFFB0B0B5), fontSize = 12.sp, lineHeight = 18.sp)
             if (!hasUsageAccess) Button(onClick = onEnableAccess, colors = ButtonDefaults.buttonColors(containerColor = Mint, contentColor = Ink)) { Text("Connect screen time", fontWeight = FontWeight.Bold) }
         }
         Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(23.dp)).background(Color(0xFF1C1C1E)).padding(18.dp), verticalArrangement = Arrangement.spacedBy(13.dp)) {
