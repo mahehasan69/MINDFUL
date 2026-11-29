@@ -7,6 +7,7 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.usage.UsageStatsManager
+import android.app.usage.UsageEvents
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -51,15 +52,44 @@ class SilentGuardianWorker(
         }.timeInMillis
 
         val usageManager = context.getSystemService(Context.USAGE_STATS_SERVICE) as UsageStatsManager
-        val usage = usageManager.queryAndAggregateUsageStats(dayStart, now)
-        val launchablePackages = context.packageManager.getInstalledApplications(0)
+        val trackedPackages = context.packageManager.getInstalledApplications(0)
             .asSequence()
             .map { it.packageName }
             .filter { it != context.packageName && context.packageManager.getLaunchIntentForPackage(it) != null }
             .toSet()
-        val usedMinutes = launchablePackages.sumOf { pkg ->
-            usage[pkg]?.totalTimeInForeground ?: 0L
-        } / 60_000L
+
+        // Match the Insights headline: count the union of tracked foreground
+        // intervals, not the sum of per-app durations (which can overlap).
+        val events = usageManager.queryEvents(dayStart, now) ?: return Result.retry()
+        val activePackages = mutableSetOf<String>()
+        var intervalStart = 0L
+        var totalForegroundMillis = 0L
+        val event = UsageEvents.Event()
+        while (events.hasNextEvent()) {
+            events.getNextEvent(event)
+            val pkg = event.packageName
+            if (pkg !in trackedPackages) continue
+            val resumed = event.eventType == UsageEvents.Event.ACTIVITY_RESUMED ||
+                event.eventType == UsageEvents.Event.MOVE_TO_FOREGROUND
+            val paused = event.eventType == UsageEvents.Event.ACTIVITY_PAUSED ||
+                event.eventType == UsageEvents.Event.MOVE_TO_BACKGROUND
+
+            if (resumed) {
+                val wasEmpty = activePackages.isEmpty()
+                activePackages.add(pkg)
+                if (wasEmpty && activePackages.isNotEmpty()) intervalStart = event.timeStamp
+            } else if (paused) {
+                activePackages.remove(pkg)
+                if (activePackages.isEmpty() && intervalStart > 0L) {
+                    totalForegroundMillis += (event.timeStamp - intervalStart).coerceAtLeast(0L)
+                    intervalStart = 0L
+                }
+            }
+        }
+        if (activePackages.isNotEmpty() && intervalStart > 0L) {
+            totalForegroundMillis += (now - intervalStart).coerceAtLeast(0L)
+        }
+        val usedMinutes = totalForegroundMillis / 60_000L
 
         val threshold = when {
             usedMinutes >= goalMinutes -> 100
