@@ -49,7 +49,7 @@ private data class GardenEntry(
 
 private fun isGardenBackupKey(key: String): Boolean =
     key == "daily_note" || key == "note_date" ||
-        key.matches(Regex("(memory|mood|productivity|distraction|habit)_\\\\d{4}-\\\\d{2}-\\\\d{2}")) ||
+        key.matches(Regex("(memory|mood|productivity|distraction|habit)_\\d{4}-\\d{2}-\\d{2}")) ||
         key.matches(Regex("month_reflection_\\\\d{4}-\\\\d{2}"))
 
 private fun exportGardenJson(prefs: android.content.SharedPreferences): String {
