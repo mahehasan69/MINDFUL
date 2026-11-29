@@ -109,6 +109,8 @@ private data class UsageSnapshot(
     val hasAccess: Boolean,
     val trackedMinutes: Long,
     val appUsage: List<AppUsage>,
+    val weeklyAppUsage: List<AppUsage>,
+    val monthlyAppUsage: List<AppUsage>,
     val weeklyUsage: List<DayUsage>,
     val monthlyUsage: List<DayUsage>,
     val hourlyUsage: List<HourUsage>
@@ -142,6 +144,8 @@ class MainActivity : ComponentActivity() {
     private var hasUsageAccess by mutableStateOf(false)
     private var trackedMinutes by mutableStateOf(0L)
     private var appUsage by mutableStateOf<List<AppUsage>>(emptyList())
+    private var weeklyAppUsage by mutableStateOf<List<AppUsage>>(emptyList())
+    private var monthlyAppUsage by mutableStateOf<List<AppUsage>>(emptyList())
     private var weeklyUsage by mutableStateOf<List<DayUsage>>(emptyList())
     private var monthlyUsage by mutableStateOf<List<DayUsage>>(emptyList())
     private var hourlyUsage by mutableStateOf<List<HourUsage>>(emptyList())
@@ -180,6 +184,8 @@ class MainActivity : ComponentActivity() {
                         hasUsageAccess = hasUsageAccess,
                         trackedMinutes = trackedMinutes,
                         appUsage = appUsage,
+                        weeklyAppUsage = weeklyAppUsage,
+                        monthlyAppUsage = monthlyAppUsage,
                         weeklyUsage = weeklyUsage,
                         monthlyUsage = monthlyUsage,
                         hourlyUsage = hourlyUsage,
@@ -441,6 +447,8 @@ class MainActivity : ComponentActivity() {
                 hasUsageAccess = snapshot.hasAccess
                 trackedMinutes = snapshot.trackedMinutes
                 appUsage = snapshot.appUsage
+                weeklyAppUsage = snapshot.weeklyAppUsage
+                monthlyAppUsage = snapshot.monthlyAppUsage
                 weeklyUsage = snapshot.weeklyUsage
                 monthlyUsage = snapshot.monthlyUsage
                 hourlyUsage = snapshot.hourlyUsage
@@ -527,10 +535,31 @@ class MainActivity : ComponentActivity() {
         }
         val elapsedTodayMillis = (now - todayStart).coerceAtLeast(0L)
         val totalMinutes = (totalForegroundMillis.coerceIn(0L, elapsedTodayMillis) / 60_000L)
-        val apps = launchableApps.mapNotNull { app ->
-            val appMillis = todayStats[app.packageName]?.totalTimeInForeground ?: 0L
-            val minutes = (appMillis + 30_000L) / 60_000L
-            if (appMillis >= 30_000L) {
+        fun buildAppBreakdown(start: Long, end: Long): List<AppUsage> {
+            val stats = manager.queryAndAggregateUsageStats(start, end)
+            val opens = mutableMapOf<String, Int>()
+            val events = manager.queryEvents(start, end)
+            if (events != null) {
+                val event = android.app.usage.UsageEvents.Event()
+                var foregroundPackage: String? = null
+                while (events.hasNextEvent()) {
+                    events.getNextEvent(event)
+                    val pkg = event.packageName
+                    val resumed = event.eventType == android.app.usage.UsageEvents.Event.ACTIVITY_RESUMED ||
+                        event.eventType == android.app.usage.UsageEvents.Event.MOVE_TO_FOREGROUND
+                    val paused = event.eventType == android.app.usage.UsageEvents.Event.ACTIVITY_PAUSED ||
+                        event.eventType == android.app.usage.UsageEvents.Event.MOVE_TO_BACKGROUND
+                    if (resumed && pkg != packageName && pkg != foregroundPackage) {
+                        opens[pkg] = (opens[pkg] ?: 0) + 1
+                        foregroundPackage = pkg
+                    } else if (paused && pkg == foregroundPackage) {
+                        foregroundPackage = null
+                    }
+                }
+            }
+            return launchableApps.mapNotNull { app ->
+                val appMillis = stats[app.packageName]?.totalTimeInForeground ?: 0L
+                if (appMillis < 30_000L) return@mapNotNull null
                 val label = packageManager.getApplicationLabel(app).toString()
                 val category = when (app.category) {
                     android.content.pm.ApplicationInfo.CATEGORY_GAME -> "Games"
@@ -541,9 +570,11 @@ class MainActivity : ComponentActivity() {
                     android.content.pm.ApplicationInfo.CATEGORY_PRODUCTIVITY -> "Productivity"
                     else -> categoryFallback(app.packageName, label)
                 }
-                AppUsage(app.packageName, label, minutes, openCounts[app.packageName] ?: 0, category)
-            } else null
-        }.sortedByDescending { it.minutes }
+                AppUsage(app.packageName, label, (appMillis + 30_000L) / 60_000L, opens[app.packageName] ?: 0, category)
+            }.sortedByDescending { it.minutes }
+        }
+        val apps = buildAppBreakdown(todayStart, now)
+        val todayAppTotalMinutes = apps.sumOf { it.minutes }
 
         val monthStart = Calendar.getInstance().apply {
             set(Calendar.DAY_OF_MONTH, 1)
@@ -562,6 +593,7 @@ class MainActivity : ComponentActivity() {
             if (monthMap.containsKey(dayKey)) monthMap[dayKey] = (monthMap[dayKey] ?: 0L) + stat.totalTimeInForeground
         }
         val monthly = monthMap.map { (day, millis) -> DayUsage(day, millis / 60_000L) }
+        val monthlyApps = buildAppBreakdown(monthStart, now)
 
         val hourTotals = LongArray(24)
         val todayEvents = manager.queryEvents((todayStart - 86_400_000L).coerceAtLeast(0L), now)
@@ -634,8 +666,9 @@ class MainActivity : ComponentActivity() {
         val weekly = weekMap.map { (key, millis) ->
             val date = dayFormatter.parse(key) ?: Date()
             DayUsage(dayLabels.format(date), millis / 60_000L)
-        }    
-        return UsageSnapshot(true, totalMinutes, apps, weekly, monthly, hourly)
+        }
+        val weeklyApps = buildAppBreakdown(weekStart, now)
+        return UsageSnapshot(true, todayAppTotalMinutes, apps, weeklyApps, monthlyApps, weekly, monthly, hourly)
     }
 
     companion object { private const val REQUEST_ADULT_VPN = 701; private const val REQUEST_NOTIFICATIONS = 702 }
@@ -652,6 +685,8 @@ private fun MindfulApp(
     hasUsageAccess: Boolean,
     trackedMinutes: Long,
     appUsage: List<AppUsage>,
+    weeklyAppUsage: List<AppUsage>,
+    monthlyAppUsage: List<AppUsage>,
     weeklyUsage: List<DayUsage>,
     monthlyUsage: List<DayUsage>,
     hourlyUsage: List<HourUsage>,
@@ -693,7 +728,7 @@ private fun MindfulApp(
             ) { tab ->
                 when (tab) {
                     "Today" -> HomeScreen(hasUsageAccess, trackedMinutes, goalMinutes, onEnableAccess, onRefresh, onGoalChange, overlayAllowed, overlayEnabled, adultProtectionActive, onEnableAdultProtection, customBlockedDomains, siteInput, siteInputError, onSiteInputChange, onAddBlockedSite, onRemoveBlockedSite, onEnableOverlay, onDisableOverlay)
-                    "Digital Monitor" -> InsightsScreen(hasUsageAccess, trackedMinutes, appUsage, weeklyUsage, monthlyUsage, hourlyUsage, goalMinutes, onEnableAccess)
+                    "Digital Monitor" -> InsightsScreen(hasUsageAccess, trackedMinutes, appUsage, weeklyAppUsage, monthlyAppUsage, weeklyUsage, monthlyUsage, hourlyUsage, goalMinutes, onEnableAccess)
                     "Focus" -> FocusScreen(goalMinutes, onGoalChange, focusEndTime, focusBlockingReady, onEnableFocusBlocking, onStartFocus, onStopFocus, hasUsageAccess, silentGuardianEnabled, silentGuardianPermissionGranted, onToggleSilentGuardian)
                     else -> AccountScreen(hasUsageAccess, onEnableAccess, onRefresh)
                 }
@@ -874,31 +909,43 @@ private fun InsightsScreen(
     hasUsageAccess: Boolean,
     trackedMinutes: Long,
     appUsage: List<AppUsage>,
+    weeklyAppUsage: List<AppUsage>,
+    monthlyAppUsage: List<AppUsage>,
     weeklyUsage: List<DayUsage>,
     monthlyUsage: List<DayUsage>,
     hourlyUsage: List<HourUsage>,
     goalMinutes: Int,
     onEnableAccess: () -> Unit
 ) {
-    var reportPeriod by remember { mutableStateOf("Week") }
-    val dark = Color(0xFF000000)
+    var reportPeriod by remember { mutableStateOf("Day") }
     val soft = Color(0xFF98989D)
+    val selectedApps = when (reportPeriod) {
+        "Week" -> weeklyAppUsage
+        "Month" -> monthlyAppUsage
+        else -> appUsage
+    }
+    val selectedTotal = selectedApps.sumOf { it.minutes }
+    val periodTitle = when (reportPeriod) {
+        "Week" -> "THIS WEEK"
+        "Month" -> "THIS MONTH"
+        else -> "TODAY"
+    }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(22.dp), verticalArrangement = Arrangement.spacedBy(17.dp)) {
-        ScreenHeading("Digital Monitor", "See how much time you spend in every app, day by day.")
+        ScreenHeading("Digital Monitor", "Each period has its own total, app breakdown, and usage chart.")
         Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(27.dp)).background(Brush.linearGradient(listOf(Color(0xFF2C2C2E), Color(0xFF1C1C1E)))).padding(22.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("TOTAL APP TIME TODAY", color = Color(0xFF98989D), fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.3.sp)
-            Text(if (hasUsageAccess) formatDuration(trackedMinutes) else "Not connected", color = Color.White, fontSize = 38.sp, fontWeight = FontWeight.Bold)
-            Text(if (hasUsageAccess) "Combined foreground time across your launchable apps." else "Connect usage access to begin seeing your daily total.", color = Color(0xFFB0B0B5), fontSize = 12.sp, lineHeight = 18.sp)
+            Text("TOTAL APP TIME · $periodTitle", color = Color(0xFF98989D), fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.3.sp)
+            Text(if (hasUsageAccess) formatDuration(selectedTotal) else "Not connected", color = Color.White, fontSize = 38.sp, fontWeight = FontWeight.Bold)
+            Text(if (hasUsageAccess) "Sum of the app times shown below for this period." else "Connect usage access to begin seeing your usage.", color = Color(0xFFB0B0B5), fontSize = 12.sp, lineHeight = 18.sp)
             if (!hasUsageAccess) Button(onClick = onEnableAccess, colors = ButtonDefaults.buttonColors(containerColor = Mint, contentColor = Ink)) { Text("Connect screen time", fontWeight = FontWeight.Bold) }
         }
         Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(23.dp)).background(Color(0xFF1C1C1E)).padding(18.dp), verticalArrangement = Arrangement.spacedBy(13.dp)) {
-            Text("APP BREAKDOWN", color = Leaf, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.3.sp)
+            Text("APP BREAKDOWN · $periodTitle", color = Leaf, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.3.sp)
             if (!hasUsageAccess) {
                 Text("Connect usage access to see your app rankings.", color = Muted, fontSize = 12.sp)
-            } else if (appUsage.isEmpty()) {
-                Text("No app usage recorded today yet.", color = Muted, fontSize = 12.sp)
+            } else if (selectedApps.isEmpty()) {
+                Text("No app usage recorded for this period yet.", color = Muted, fontSize = 12.sp)
             } else {
-                appUsage.forEachIndexed { index, app ->
+                selectedApps.forEachIndexed { index, app ->
                     Row(Modifier.fillMaxWidth().padding(vertical = 7.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(13.dp)) {
                         Box(Modifier.size(46.dp).clip(RoundedCornerShape(13.dp)).background(appAccent(app.packageName).copy(alpha = 0.16f)).border(1.dp, appAccent(app.packageName).copy(alpha = 0.30f), RoundedCornerShape(13.dp)), contentAlignment = Alignment.Center) {
                             AndroidView(
@@ -926,13 +973,13 @@ private fun InsightsScreen(
                             }
                         }
                     }
-                    if (index != appUsage.lastIndex) Box(Modifier.fillMaxWidth().padding(start = 56.dp).height(1.dp).background(Color(0xFF303034)))
+                    if (index != selectedApps.lastIndex) Box(Modifier.fillMaxWidth().padding(start = 56.dp).height(1.dp).background(Color(0xFF303034)))
                 }
             }
         }
         Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(23.dp)).background(Color(0xFF1C1C1E)).padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("USAGE BY CATEGORY", color = Leaf, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.3.sp)
-            val categories = appUsage.groupBy { it.category }.mapValues { entry -> entry.value.sumOf { it.minutes } }.toList().sortedByDescending { it.second }
+            Text("USAGE BY CATEGORY · $periodTitle", color = Leaf, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.3.sp)
+            val categories = selectedApps.groupBy { it.category }.mapValues { entry -> entry.value.sumOf { it.minutes } }.toList().sortedByDescending { it.second }
             val categoryTotal = categories.sumOf { it.second }.coerceAtLeast(1L)
             categories.forEach { (name, minutes) ->
                 val color = when (name) {
