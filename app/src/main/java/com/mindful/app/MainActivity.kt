@@ -581,16 +581,66 @@ class MainActivity : ComponentActivity() {
             set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0)
             set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
         }.timeInMillis
-        val dailyStats = manager.queryUsageStats(UsageStatsManager.INTERVAL_DAILY, monthStart, now)
-            ?: throw IllegalStateException("Monthly usage history is temporarily unavailable")
+        // Build daily totals from the union of foreground intervals. Summing
+        // per-package UsageStats can double-count overlapping activity windows.
+        fun buildDailyUnion(start: Long, end: Long): Map<String, Long> {
+            val totals = linkedMapOf<String, Long>()
+            val events = manager.queryEvents(start, end)
+                ?: throw IllegalStateException("Daily usage events are temporarily unavailable")
+            val active = hashSetOf<String>()
+            var intervalStart = 0L
+            fun addInterval(from: Long, to: Long) {
+                var cursor = maxOf(from, start)
+                val finish = minOf(to, end)
+                while (cursor < finish) {
+                    val dayStart = Calendar.getInstance().apply {
+                        timeInMillis = cursor
+                        set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0)
+                        set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
+                    }.timeInMillis
+                    val nextDay = Calendar.getInstance().apply {
+                        timeInMillis = dayStart
+                        add(Calendar.DAY_OF_YEAR, 1)
+                    }.timeInMillis
+                    val segmentEnd = minOf(finish, nextDay)
+                    val key = SimpleDateFormat("yyyyMMdd", Locale.US).format(Date(dayStart))
+                    totals[key] = (totals[key] ?: 0L) + (segmentEnd - cursor).coerceAtLeast(0L)
+                    cursor = segmentEnd
+                }
+            }
+            val event = android.app.usage.UsageEvents.Event()
+            while (events.hasNextEvent()) {
+                events.getNextEvent(event)
+                val pkg = event.packageName
+                if (pkg !in trackedPackages) continue
+                val resumed = event.eventType == android.app.usage.UsageEvents.Event.ACTIVITY_RESUMED ||
+                    event.eventType == android.app.usage.UsageEvents.Event.MOVE_TO_FOREGROUND
+                val paused = event.eventType == android.app.usage.UsageEvents.Event.ACTIVITY_PAUSED ||
+                    event.eventType == android.app.usage.UsageEvents.Event.MOVE_TO_BACKGROUND
+                if (resumed) {
+                    if (active.isEmpty()) intervalStart = event.timeStamp
+                    active.add(pkg)
+                } else if (paused) {
+                    active.remove(pkg)
+                    if (active.isEmpty() && intervalStart > 0L) {
+                        addInterval(intervalStart, event.timeStamp)
+                        intervalStart = 0L
+                    }
+                }
+            }
+            if (active.isNotEmpty() && intervalStart > 0L) addInterval(intervalStart, end)
+            return totals
+        }
+        val dayFormatter = SimpleDateFormat("yyyyMMdd", Locale.US)
         val monthFormatter = SimpleDateFormat("d", Locale.getDefault())
         val monthMap = linkedMapOf<String, Long>()
         val monthDays = Calendar.getInstance().get(Calendar.DAY_OF_MONTH)
         for (day in 1..monthDays) monthMap[day.toString()] = 0L
-        dailyStats.forEach { stat ->
-            if (stat.packageName !in trackedPackages) return@forEach
-            val dayKey = monthFormatter.format(Date(stat.firstTimeStamp))
-            if (monthMap.containsKey(dayKey)) monthMap[dayKey] = (monthMap[dayKey] ?: 0L) + stat.totalTimeInForeground
+        val monthlyUnion = buildDailyUnion(monthStart, now)
+        monthlyUnion.forEach { (key, millis) ->
+            val date = dayFormatter.parse(key) ?: return@forEach
+            val dayKey = monthFormatter.format(date)
+            if (monthMap.containsKey(dayKey)) monthMap[dayKey] = millis
         }
         val monthly = monthMap.map { (day, millis) -> DayUsage(day, millis / 60_000L) }
         val monthlyApps = buildAppBreakdown(monthStart, now)
@@ -656,19 +706,16 @@ class MainActivity : ComponentActivity() {
             }
             weekMap[dayFormatter.format(day.time)] = 0L
         }
-        val weekDailyStats = manager.queryUsageStats(UsageStatsManager.INTERVAL_DAILY, weekStart, now)
-            ?: throw IllegalStateException("Weekly usage history is temporarily unavailable")
-        weekDailyStats.forEach { stat ->
-            if (stat.packageName !in trackedPackages) return@forEach
-            val key = dayFormatter.format(Date(stat.firstTimeStamp))
-            if (weekMap.containsKey(key)) weekMap[key] = (weekMap[key] ?: 0L) + stat.totalTimeInForeground
+        val weeklyUnion = buildDailyUnion(weekStart, now)
+        weeklyUnion.forEach { (key, millis) ->
+            if (weekMap.containsKey(key)) weekMap[key] = millis
         }
         val weekly = weekMap.map { (key, millis) ->
             val date = dayFormatter.parse(key) ?: Date()
             DayUsage(dayLabels.format(date), millis / 60_000L)
         }
         val weeklyApps = buildAppBreakdown(weekStart, now)
-        return UsageSnapshot(true, todayAppTotalMinutes, apps, weeklyApps, monthlyApps, weekly, monthly, hourly)
+        return UsageSnapshot(true, totalMinutes, apps, weeklyApps, monthlyApps, weekly, monthly, hourly)
     }
 
     companion object { private const val REQUEST_ADULT_VPN = 701; private const val REQUEST_NOTIFICATIONS = 702 }
