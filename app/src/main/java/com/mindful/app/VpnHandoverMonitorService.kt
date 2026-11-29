@@ -58,7 +58,9 @@ class VpnHandoverMonitorService : Service() {
         }
 
         if (AdultContentVpnService.active) {
-            updateNotification("MINDFUL Adult Protection is active.")
+            // Recovery is complete. The VPN service will start a fresh monitor
+            // itself if Android later revokes its VPN ownership again.
+            stopSelf()
             return
         }
 
