@@ -646,44 +646,46 @@ class MainActivity : ComponentActivity() {
         val monthlyApps = buildAppBreakdown(monthStart, now)
 
         val hourTotals = LongArray(24)
-        val todayEvents = manager.queryEvents((todayStart - 86_400_000L).coerceAtLeast(0L), now)
+        val todayEvents = manager.queryEvents(todayStart, now)
         val todayEvent = android.app.usage.UsageEvents.Event()
-        var currentPackage: String? = null
-        var currentStart = 0L
+        val hourlyActivePackages = hashSetOf<String>()
+        var hourlyIntervalStart = 0L
         fun addHourly(from: Long, to: Long) {
-            val packageName = currentPackage ?: return
-            if (packageName !in trackedPackages) return
             var cursor = maxOf(from, todayStart)
-            while (cursor < to) {
+            val finish = minOf(to, now)
+            while (cursor < finish) {
                 val cal = Calendar.getInstance().apply { timeInMillis = cursor }
                 val nextHour = (cal.clone() as Calendar).apply {
                     add(Calendar.HOUR_OF_DAY, 1)
                     set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
                 }.timeInMillis
-                val end = minOf(to, nextHour)
-                hourTotals[cal.get(Calendar.HOUR_OF_DAY)] += end - cursor
-                cursor = end
+                val segmentEnd = minOf(finish, nextHour)
+                hourTotals[cal.get(Calendar.HOUR_OF_DAY)] += segmentEnd - cursor
+                cursor = segmentEnd
             }
         }
         if (todayEvents != null) {
             while (todayEvents.hasNextEvent()) {
                 todayEvents.getNextEvent(todayEvent)
+                val pkg = todayEvent.packageName
+                if (pkg !in trackedPackages) continue
                 val type = todayEvent.eventType
                 val resumed = type == android.app.usage.UsageEvents.Event.ACTIVITY_RESUMED ||
                     type == android.app.usage.UsageEvents.Event.MOVE_TO_FOREGROUND
                 val paused = type == android.app.usage.UsageEvents.Event.ACTIVITY_PAUSED ||
                     type == android.app.usage.UsageEvents.Event.MOVE_TO_BACKGROUND
                 if (resumed) {
-                    if (currentPackage != null) addHourly(currentStart, todayEvent.timeStamp)
-                    currentPackage = todayEvent.packageName
-                    currentStart = todayEvent.timeStamp
-                } else if (paused && currentPackage == todayEvent.packageName) {
-                    addHourly(currentStart, todayEvent.timeStamp)
-                    currentPackage = null
-                    currentStart = 0L
+                    if (hourlyActivePackages.isEmpty()) hourlyIntervalStart = todayEvent.timeStamp
+                    hourlyActivePackages.add(pkg)
+                } else if (paused) {
+                    hourlyActivePackages.remove(pkg)
+                    if (hourlyActivePackages.isEmpty() && hourlyIntervalStart > 0L) {
+                        addHourly(hourlyIntervalStart, todayEvent.timeStamp)
+                        hourlyIntervalStart = 0L
+                    }
                 }
             }
-            if (currentPackage != null) addHourly(currentStart, now)
+            if (hourlyActivePackages.isNotEmpty() && hourlyIntervalStart > 0L) addHourly(hourlyIntervalStart, now)
         }
         val hourly = hourTotals.mapIndexed { hour, millis ->
             HourUsage(String.format(Locale.getDefault(), "%02d", hour), millis / 60_000L)
