@@ -38,6 +38,9 @@ class SilentGuardianWorker(
         if (!hasUsageAccess(context) || !canPostNotifications(context)) return Result.success()
 
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        // A job may already be running when the user turns the feature off.
+        // Re-check the persisted switch inside the worker before doing anything.
+        if (!prefs.getBoolean(KEY_ENABLED, false)) return Result.success()
         val goalMinutes = prefs.getInt(KEY_GOAL_MINUTES, DEFAULT_GOAL_MINUTES).coerceAtLeast(1)
         val now = System.currentTimeMillis()
         val dayStart = Calendar.getInstance().apply {
@@ -66,10 +69,20 @@ class SilentGuardianWorker(
 
         val dayKey = SimpleDateFormat("yyyyMMdd", Locale.US).format(Date(now))
         val sentKey = "alert_${dayKey}_${goalMinutes}_${threshold}"
-        if (prefs.getBoolean(sentKey, false)) return Result.success()
-
-        postAlert(context, usedMinutes, goalMinutes, threshold)
-        prefs.edit().putBoolean(sentKey, true).apply()
+        synchronized(alertLock) {
+            // Re-check both state and deduplication under one process-wide lock:
+            // the initial one-time check and periodic check can overlap.
+            if (!prefs.getBoolean(KEY_ENABLED, false) || prefs.getBoolean(sentKey, false)) {
+                return Result.success()
+            }
+            try {
+                postAlert(context, usedMinutes, goalMinutes, threshold)
+                prefs.edit().putBoolean(sentKey, true).apply()
+            } catch (error: Exception) {
+                android.util.Log.e("MindfulSilentGuardian", "Unable to post screen-time reminder", error)
+                return Result.retry()
+            }
+        }
         return Result.success()
     }
 
@@ -140,6 +153,7 @@ class SilentGuardianWorker(
     }
 
     companion object {
+        private val alertLock = Any()
         const val PREFS = "mindful_guardian"
         const val KEY_ENABLED = "enabled"
         const val KEY_GOAL_MINUTES = "goal_minutes"
