@@ -6,6 +6,7 @@ import android.app.NotificationManager
 import android.app.Service
 import android.content.Intent
 import android.net.ConnectivityManager
+import android.net.VpnService
 import android.net.NetworkCapabilities
 import android.os.Build
 import android.os.Handler
@@ -61,6 +62,14 @@ class VpnHandoverMonitorService : Service() {
             // Recovery is complete. The VPN service will start a fresh monitor
             // itself if Android later revokes its VPN ownership again.
             stopSelf()
+            return
+        }
+
+        // VPN consent can be revoked independently of the service. Do not
+        // waste recovery attempts when Android requires the user to approve it again.
+        if (VpnService.prepare(this) != null) {
+            updateNotification("VPN permission needed · open MINDFUL to enable protection again.")
+            Log.w(TAG, "VPN consent is missing; automatic recovery requires user approval")
             return
         }
 
