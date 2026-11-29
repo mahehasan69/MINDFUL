@@ -973,7 +973,13 @@ private fun InsightsScreen(
         "Month" -> monthlyAppUsage
         else -> appUsage
     }
-    val selectedTotal = selectedApps.sumOf { it.minutes }
+    // Period totals use union foreground time. Per-app rows are individual
+    // package durations and can overlap on Android multi-window/device builds.
+    val selectedTotal = when (reportPeriod) {
+        "Week" -> weeklyUsage.sumOf { it.minutes }
+        "Month" -> monthlyUsage.sumOf { it.minutes }
+        else -> trackedMinutes
+    }
     val periodTitle = when (reportPeriod) {
         "Week" -> "THIS WEEK"
         "Month" -> "THIS MONTH"
@@ -992,9 +998,9 @@ private fun InsightsScreen(
             }
         }
         Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(Color(0xFF1C1C1E)).padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("TOTAL APP TIME · $periodTitle", color = Color(0xFF98989D), fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.3.sp)
+            Text("TOTAL SCREEN TIME · $periodTitle", color = Color(0xFF98989D), fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.3.sp)
             Text(if (hasUsageAccess) formatDuration(selectedTotal) else "Not connected", color = Color.White, fontSize = 38.sp, fontWeight = FontWeight.Bold)
-            Text(if (hasUsageAccess) "Sum of the app times shown below for this period." else "Connect usage access to begin seeing your usage.", color = Color(0xFFB0B0B5), fontSize = 12.sp, lineHeight = 18.sp)
+            Text(if (hasUsageAccess) "Unique foreground time from Android usage events. Individual app rows can overlap and may not add up to this total." else "Connect usage access to begin seeing your usage.", color = Color(0xFFB0B0B5), fontSize = 12.sp, lineHeight = 18.sp)
             if (!hasUsageAccess) Button(onClick = onEnableAccess, colors = ButtonDefaults.buttonColors(containerColor = Mint, contentColor = Ink)) { Text("Connect screen time", fontWeight = FontWeight.Bold) }
         }
         Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(23.dp)).background(Color(0xFF1C1C1E)).padding(18.dp), verticalArrangement = Arrangement.spacedBy(13.dp)) {
@@ -1093,13 +1099,15 @@ private fun InsightsScreen(
                     }
                 }
             }
-            val previousTotal = if (reportPeriod == "Week") weeklyUsage.dropLast(1).sumOf { it.minutes } else 0L
-            if (reportPeriod == "Week" && previousTotal > 0) {
-                val change = ((reportTotal - previousTotal).toDouble() / previousTotal * 100).toInt()
-                Text(if (change >= 0) "$change% vs earlier days" else "${-change}% lower than earlier days", color = if (change > 0) Color(0xFFFF9F0A) else Mint, fontSize = 11.sp)
-            } else {
-                Text("Historical totals depend on the usage records retained by Android.", color = Muted, fontSize = 10.sp)
-            }
+            Text(
+                when (reportPeriod) {
+                    "Day" -> "Hourly foreground time recorded today."
+                    "Week" -> "Daily foreground time across the last 7 calendar days."
+                    else -> "Daily foreground time from the start of this month."
+                },
+                color = Muted,
+                fontSize = 10.sp
+            )
         }
         Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(23.dp)).background(Color(0xFF102820)).padding(18.dp), verticalArrangement = Arrangement.spacedBy(13.dp)) {
             Text("LAST 7 DAYS", color = Mint, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.3.sp)
