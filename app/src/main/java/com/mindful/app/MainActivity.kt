@@ -150,8 +150,6 @@ class MainActivity : ComponentActivity() {
     private var monthlyUsage by mutableStateOf<List<DayUsage>>(emptyList())
     private var hourlyUsage by mutableStateOf<List<HourUsage>>(emptyList())
     private var goalMinutes by mutableStateOf(180)
-    private var overlayAllowed by mutableStateOf(false)
-    private var overlayEnabled by mutableStateOf(false)
     private var adultProtectionActive by mutableStateOf(false)
     private var customBlockedDomains by mutableStateOf<Set<String>>(emptySet())
     private var siteInput by mutableStateOf("")
@@ -165,7 +163,6 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         refreshUsage()
-        refreshOverlayState()
         refreshAdultProtectionState()
         customBlockedDomains = getSharedPreferences("mindful_protection", MODE_PRIVATE)
             .getStringSet(AdultContentVpnService.PREF_CUSTOM_DOMAINS, emptySet()).orEmpty().toSet()
@@ -197,8 +194,6 @@ class MainActivity : ComponentActivity() {
                             getSharedPreferences(SilentGuardianWorker.PREFS, MODE_PRIVATE).edit()
                                 .putInt(SilentGuardianWorker.KEY_GOAL_MINUTES, it).apply()
                         },
-                        overlayAllowed = overlayAllowed,
-                        overlayEnabled = overlayEnabled,
                         adultProtectionActive = adultProtectionActive,
                         onEnableAdultProtection = { requestAdultProtection() },
                         customBlockedDomains = customBlockedDomains,
@@ -207,8 +202,6 @@ class MainActivity : ComponentActivity() {
                         onSiteInputChange = { siteInput = it; siteInputError = null },
                         onAddBlockedSite = { addBlockedSite() },
                         onRemoveBlockedSite = { removeBlockedSite(it) },
-                        onEnableOverlay = { enableOverlay() },
-                        onDisableOverlay = { disableOverlay() },
                         focusEndTime = focusEndTime,
                         focusBlockingReady = focusBlockingReady,
                         onEnableFocusBlocking = { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) },
@@ -227,7 +220,6 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         refreshUsage()
-        refreshOverlayState()
         refreshAdultProtectionState()
         refreshFocusState()
         refreshFocusBlockingState()
@@ -414,28 +406,6 @@ class MainActivity : ComponentActivity() {
             }
             refreshAdultProtectionState()
         }
-    }
-
-    private fun refreshOverlayState() {
-        overlayAllowed = Settings.canDrawOverlays(this)
-        overlayEnabled = getSharedPreferences("mindful_overlay", MODE_PRIVATE).getBoolean("enabled", false)
-    }
-
-    private fun enableOverlay() {
-        if (!Settings.canDrawOverlays(this)) {
-            startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
-            return
-        }
-        val intent = Intent(this, FloatingAssistantService::class.java)
-        if (android.os.Build.VERSION.SDK_INT >= 26) startForegroundService(intent) else startService(intent)
-        getSharedPreferences("mindful_overlay", MODE_PRIVATE).edit().putBoolean("enabled", true).apply()
-        refreshOverlayState()
-    }
-
-    private fun disableOverlay() {
-        stopService(Intent(this, FloatingAssistantService::class.java))
-        getSharedPreferences("mindful_overlay", MODE_PRIVATE).edit().putBoolean("enabled", false).apply()
-        refreshOverlayState()
     }
 
     private fun refreshUsage() {
@@ -696,8 +666,6 @@ private fun MindfulApp(
     onEnableAccess: () -> Unit,
     onRefresh: () -> Unit,
     onGoalChange: (Int) -> Unit,
-    overlayAllowed: Boolean,
-    overlayEnabled: Boolean,
     adultProtectionActive: Boolean,
     onEnableAdultProtection: () -> Unit,
     customBlockedDomains: Set<String>,
@@ -706,8 +674,6 @@ private fun MindfulApp(
     onSiteInputChange: (String) -> Unit,
     onAddBlockedSite: () -> Unit,
     onRemoveBlockedSite: (String) -> Unit,
-    onEnableOverlay: () -> Unit,
-    onDisableOverlay: () -> Unit,
     focusEndTime: Long,
     focusBlockingReady: Boolean,
     onEnableFocusBlocking: () -> Unit,
@@ -729,7 +695,7 @@ private fun MindfulApp(
                 label = "mindful_screen_transition"
             ) { tab ->
                 when (tab) {
-                    "Today" -> HomeScreen(hasUsageAccess, trackedMinutes, goalMinutes, onEnableAccess, onRefresh, onGoalChange, overlayAllowed, overlayEnabled, adultProtectionActive, onEnableAdultProtection, customBlockedDomains, siteInput, siteInputError, onSiteInputChange, onAddBlockedSite, onRemoveBlockedSite, onEnableOverlay, onDisableOverlay)
+                    "Today" -> 
                     "Digital Monitor" -> InsightsScreen(hasUsageAccess, trackedMinutes, appUsage, weeklyAppUsage, monthlyAppUsage, weeklyUsage, monthlyUsage, hourlyUsage, goalMinutes, onEnableAccess)
                     "Focus" -> FocusScreen(goalMinutes, onGoalChange, focusEndTime, focusBlockingReady, onEnableFocusBlocking, onStartFocus, onStopFocus, hasUsageAccess, silentGuardianEnabled, silentGuardianPermissionGranted, onToggleSilentGuardian)
                     else -> AccountScreen(hasUsageAccess, onEnableAccess, onRefresh)
@@ -748,8 +714,6 @@ private fun HomeScreen(
     onEnableAccess: () -> Unit,
     onRefresh: () -> Unit,
     onGoalChange: (Int) -> Unit,
-    overlayAllowed: Boolean,
-    overlayEnabled: Boolean,
     adultProtectionActive: Boolean,
     onEnableAdultProtection: () -> Unit,
     customBlockedDomains: Set<String>,
@@ -758,8 +722,6 @@ private fun HomeScreen(
     onSiteInputChange: (String) -> Unit,
     onAddBlockedSite: () -> Unit,
     onRemoveBlockedSite: (String) -> Unit,
-    onEnableOverlay: () -> Unit,
-    onDisableOverlay: () -> Unit
 ) {
     val progress = (trackedMinutes.toFloat() / goalMinutes.coerceAtLeast(1)).coerceIn(0f, 1f)
     val date = SimpleDateFormat("EEEE, d MMM", Locale.getDefault()).format(Date())
@@ -877,14 +839,6 @@ private fun HomeScreen(
             onInputChange = onSiteInputChange,
             onAdd = onAddBlockedSite
         )
-        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(23.dp)).background(Color(0xFF102820)).border(1.dp, Color(0xFF38383A), RoundedCornerShape(23.dp)).padding(17.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("FLOATING MINDFUL ASSISTANT", color = Mint, fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp)
-            Text("See your screen-time counter while using other apps.", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-            Text(if (overlayEnabled) "Assistant is enabled. You can turn it off anytime." else if (overlayAllowed) "Overlay permission is ready." else "Allow display over other apps to show the floating counter.", color = Color(0xFF9BB9AA), fontSize = 11.sp)
-            Button(onClick = if (overlayEnabled) onDisableOverlay else onEnableOverlay, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = Mint, contentColor = Color(0xFF061712))) {
-                Text(if (overlayEnabled) "Turn off floating assistant" else if (overlayAllowed) "Start floating assistant" else "Allow floating assistant", fontWeight = FontWeight.Bold)
-            }
-        }
         Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(23.dp)).background(panel).border(1.dp, Color(0xFF38383A), RoundedCornerShape(23.dp)).padding(17.dp), verticalArrangement = Arrangement.spacedBy(13.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
