@@ -581,7 +581,6 @@ class MainActivity : ComponentActivity() {
             set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0)
             set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
         }.timeInMillis
-        val dayFormatter = SimpleDateFormat("yyyyMMdd", Locale.US)
         val monthFormatter = SimpleDateFormat("d", Locale.getDefault())
         val monthMap = linkedMapOf<String, Long>()
         val monthDays = Calendar.getInstance().get(Calendar.DAY_OF_MONTH)
