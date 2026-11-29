@@ -447,8 +447,11 @@ class AdultContentVpnService : VpnService() {
         try { tunnel?.close() } catch (_: Exception) {}
         tunnel = null
         updateNotification("Protection paused · another VPN is active.")
+        // Keep recovery independent from the revoked VPN service. Android's
+        // VPN interface is already gone; release this service instance cleanly.
         startHandoverMonitor()
         super.onRevoke()
+        stopSelf()
     }
 
     companion object {
