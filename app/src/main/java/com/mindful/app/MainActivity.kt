@@ -932,7 +932,17 @@ private fun InsightsScreen(
     }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(22.dp), verticalArrangement = Arrangement.spacedBy(17.dp)) {
         ScreenHeading("Digital Monitor", "Each period has its own total, app breakdown, and usage chart.")
-        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(27.dp)).background(Brush.linearGradient(listOf(Color(0xFF2C2C2E), Color(0xFF1C1C1E)))).padding(22.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Color(0xFF1C1C1E)).padding(6.dp), verticalArrangement = Arrangement.spacedBy(0.dp)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf("Day", "Week", "Month").forEach { period ->
+                    val selected = reportPeriod == period
+                    Box(Modifier.weight(1f).clip(RoundedCornerShape(11.dp)).background(if (selected) Color(0xFFB5F2D2) else Color.Transparent).clickable { reportPeriod = period }.padding(vertical = 11.dp), contentAlignment = Alignment.Center) {
+                        Text(period, color = if (selected) Color(0xFF101B16) else Color(0xFFB0B0B5), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
+        }
+        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(Color(0xFF1C1C1E)).padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("TOTAL APP TIME · $periodTitle", color = Color(0xFF98989D), fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.3.sp)
             Text(if (hasUsageAccess) formatDuration(selectedTotal) else "Not connected", color = Color.White, fontSize = 38.sp, fontWeight = FontWeight.Bold)
             Text(if (hasUsageAccess) "Sum of the app times shown below for this period." else "Connect usage access to begin seeing your usage.", color = Color(0xFFB0B0B5), fontSize = 12.sp, lineHeight = 18.sp)
@@ -969,7 +979,7 @@ private fun InsightsScreen(
                             Text(app.label, color = Ink, fontSize = 15.sp, fontWeight = FontWeight.Medium, maxLines = 1)
                             Text("${formatDuration(app.minutes)}  ·  ${app.opens} opens  ·  ${app.category}", color = appAccent(app.packageName), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                             Box(Modifier.fillMaxWidth(0.92f).height(3.dp).clip(RoundedCornerShape(5.dp)).background(Color(0xFF303034))) {
-                                Box(Modifier.fillMaxWidth((app.minutes.toFloat() / appUsage.first().minutes.coerceAtLeast(1)).coerceIn(0f, 1f)).height(3.dp).background(Brush.horizontalGradient(listOf(appAccent(app.packageName), appAccent(app.packageName).copy(alpha = 0.45f)))))
+                                Box(Modifier.fillMaxWidth((app.minutes.toFloat() / (selectedApps.firstOrNull()?.minutes ?: 1L).coerceAtLeast(1L)).coerceIn(0f, 1f)).height(3.dp).background(Brush.horizontalGradient(listOf(appAccent(app.packageName), appAccent(app.packageName).copy(alpha = 0.45f)))))
                             }
                         }
                     }
@@ -1016,14 +1026,6 @@ private fun InsightsScreen(
         }
         Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(23.dp)).background(Color(0xFF1C1C1E)).padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text("SCREEN-TIME REPORT", color = Leaf, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp)
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf("Day", "Week", "Month").forEach { period ->
-                    val selected = reportPeriod == period
-                    Box(Modifier.weight(1f).clip(RoundedCornerShape(10.dp)).background(if (selected) Color(0xFF0A84FF) else Color(0xFF303034)).clickable { reportPeriod = period }.padding(vertical = 9.dp), contentAlignment = Alignment.Center) {
-                        Text(period, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-                    }
-                }
-            }
             val reportData = when (reportPeriod) {
                 "Day" -> hourlyUsage.map { DayUsage(it.label, it.minutes) }
                 "Month" -> monthlyUsage
