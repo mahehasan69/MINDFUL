@@ -465,7 +465,7 @@ class MainActivity : ComponentActivity() {
     private fun buildUsageSnapshot(): UsageSnapshot {
         val access = checkUsageAccess()
         if (!access) {
-            return UsageSnapshot(false, 0L, emptyList(), emptyList(), emptyList(), emptyList())
+            return UsageSnapshot(false, 0L, emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), emptyList())
         }
         val now = System.currentTimeMillis()
         val todayStart = Calendar.getInstance().apply {
