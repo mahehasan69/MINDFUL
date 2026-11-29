@@ -67,6 +67,12 @@ jobs:
       - name: Make Gradle wrapper executable
         run: chmod +x ./gradlew
 
+      - name: Unit tests
+        run: ./gradlew :app:testDebugUnitTest --no-daemon --stacktrace
+
+      - name: Lint
+        run: ./gradlew :app:lintDebug --no-daemon --stacktrace
+
       - name: Build MINDFUL debug APK
         run: ./gradlew :app:assembleDebug --no-daemon --stacktrace
 
